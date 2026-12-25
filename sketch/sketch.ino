@@ -58,7 +58,7 @@ void soundOn() {
   OCR4A = 128;
   TCCR4C = 0;
   TCCR4D = 0;
-  TCCR4A = _BV(COM4A1) | _BV(PWM4A);  // speaker PWM on pin 5
+  TCCR4A = _BV(COM4A0) | _BV(PWM4A);  // speaker PWM on pin 5
   TCCR4B = _BV(CS40);
   TCCR1A = 0;
   TCCR1B = _BV(WGM12) | _BV(CS10);    // sample clock
