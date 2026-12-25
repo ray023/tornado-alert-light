@@ -1,4 +1,5 @@
-// Hot Hands / Chicken: a two-player game. Power cycle to reset.
+// Hot Hands / Chicken: a two-player game.
+// After a win, press either button to play again.
 // Player A = left button and pixels 0-4. Player B = right button and pixels 5-9.
 #include <Adafruit_CircuitPlayground.h>
 
@@ -44,8 +45,11 @@ void draw(bool showWhite) {
   for (uint8_t i = 0; i < 10; i++) {
     uint8_t p = i / 5;
     uint32_t color = 0;
-    if (i % 5 < 3 && i % 5 < score[p]) color = GREEN;
-    else if (i % 5 == 4 && turn == p) color = BLUE;
+    // Scores: A fills pixels 4, 3, 2 and B fills 5, 6, 7.
+    // Turn light: pixel 0 for A, pixel 9 for B.
+    uint8_t k = p == 0 ? 4 - i : i - 5;  // 0 = bottom of that side
+    if (k < 3 && k < score[p]) color = GREEN;
+    else if (k == 4 && turn == p) color = BLUE;
     else if (showWhite && btn[p].held) color = WHITE;
     CircuitPlayground.strip.setPixelColor(i, color);
   }
@@ -90,6 +94,17 @@ uint8_t waitForReady() {
   }
 }
 
+// Waits for a new press, then starts a fresh match.
+void newGame() {
+  update();  // ignore anything already held down
+  delay(20);
+  do { update(); delay(2); } while (!btn[0].pressed && !btn[1].pressed);
+  score[0] = score[1] = 0;
+  turn = -1;
+  fill(0, 0);
+  readyTune();
+}
+
 void givePoint(uint8_t p) {
   score[p]++;
   draw(false);
@@ -98,7 +113,7 @@ void givePoint(uint8_t p) {
 
   fill(p == 0 ? GREEN : RED, p == 1 ? GREEN : RED);
   victoryJingle();
-  while (true) {}  // game over until power cycle
+  newGame();  // the winner's lights stay on until a press
 }
 
 void loseTurn() {
@@ -170,10 +185,7 @@ void setup() {
   CircuitPlayground.begin();
   CircuitPlayground.setBrightness(30);
   fill(0, 0);
-
-  // Idle: any press wakes the game.
-  do { update(); delay(2); } while (!btn[0].pressed && !btn[1].pressed);
-  readyTune();
+  newGame();  // idle until the first press
 }
 
 void loop() {
