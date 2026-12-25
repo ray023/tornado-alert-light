@@ -5,8 +5,11 @@ void setup() {
 }
 
 void loop() {
-  CircuitPlayground.redLED(true);
-  delay(500);
-  CircuitPlayground.redLED(false);
-  delay(500);
+  for (uint8_t i = 0; i < 2; i++) {
+    CircuitPlayground.redLED(true);
+    delay(100);
+    CircuitPlayground.redLED(false);
+    delay(100);
+  }
+  delay(900);  // plus the last 100 ms off = 1 second pause
 }
