@@ -24,7 +24,33 @@ WEB_PORT = 8080
 CONFIG = Path.home() / ".weatherpi.json"  # outside the repo, never committed
 NWS = "https://api.weather.gov"
 TIMEZONE = ZoneInfo("America/Chicago")
-IDLE_MODES = {"status": "Green light", "clock": "Binary clock", "temp": "Outside temperature"}
+# key: (name, description)
+IDLE_INFO = {
+    "status": ("Green light", "One green light means all clear."),
+    "clock": ("Binary clock", "Blue lights are the hour (8 4 2 1), green are the minute (32 16 8 4 2 1)."),
+    "temp": ("Outside temperature", "In F: count orange for tens, then white for ones. Blue means below zero."),
+    "off": ("Off", "No lights."),
+    "night": ("Night light", "A dim warm glow."),
+    "rainbow": ("Rainbow", "Colors rotate around the ring."),
+    "breathe": ("Breathing", "Blue fades gently in and out."),
+    "comet": ("Comet", "A dot with a fading tail circles the board."),
+    "twinkle": ("Twinkle", "Random soft sparkles."),
+    "christmas": ("Christmas", "Alternating red and green."),
+    "mood": ("Weather mood", "Yellow clear, cyan cloudy, blue rain, white snow or fog, "
+                             "purple thunder. One white light if unknown."),
+    "tempcolor": ("Temperature color", "Outside: blue 32F or less, cyan to 50, green to 70, "
+                                       "orange to 85, red above."),
+    "risk": ("Tornado risk meter", "Today's outlook: 1 green below 2%, 3 yellow at 2%, "
+                                   "5 at 5%, 7 red at 10%, all 10 at 15% or more."),
+    "sound": ("Sound meter", "More lights for louder noise in the room."),
+    "tilt": ("Tilt ball", "A light rolls to the low side. All dim when flat."),
+    "room": ("Room temperature", "The board's own sensor in F (approximate): orange tens, white ones."),
+    "seconds": ("Seconds sweep", "One dot goes around the ring once a minute."),
+}
+IDLE_MODES = {key: name for key, (name, _) in IDLE_INFO.items()}
+# Animations that run on the board, by the digit it expects after "I".
+BOARD_MODES = {"rainbow": "1", "breathe": "2", "comet": "3", "twinkle": "4",
+               "christmas": "5", "sound": "6", "tilt": "7", "room": "8"}
 
 # Equal on and off times mean the lights are always on.
 settings = {"zip": "", "place": "", "point": "", "station": "",
@@ -117,8 +143,36 @@ def lights_on(on, off, now):
     return now >= on or now < off
 
 
-def frame(idle, now, temp):
-    """Colors for the 10 pixels: 0 off, 1 green, 2 blue, 3 orange, 4 white, 5 purple."""
+def frame(idle, now, temp, sky="", risk=None):
+    """Colors for the 10 pixels: 0 off, 1 green, 2 blue, 3 orange, 4 white, 5 purple,
+    6 red, 7 yellow, 8 warm glow, 9 cyan."""
+    if idle == "off" or idle in BOARD_MODES:
+        return "0" * 10
+    if idle == "night":
+        return "8" * 10
+    if idle == "mood":
+        sky = sky.lower()
+        for words, color in ((("thunder",), "5"), (("snow", "ice", "sleet"), "4"),
+                             (("rain", "drizzle", "shower"), "2"), (("fog", "mist", "haze"), "4"),
+                             (("cloud", "overcast"), "9"), (("clear", "sunny", "fair"), "7")):
+            if any(word in sky for word in words):
+                return color * 10
+        return "4000000000"
+    if idle == "tempcolor":
+        if temp is None:
+            return "4000000000"
+        color = ("2" if temp <= 32 else "9" if temp <= 50 else "1" if temp <= 70
+                 else "3" if temp <= 85 else "6")
+        return color * 10
+    if idle == "risk":
+        if risk is None:
+            return "4000000000"
+        count, color = ((10, "6") if risk >= 15 else (7, "6") if risk >= 10 else
+                        (5, "7") if risk >= 5 else (3, "7") if risk >= 2 else (1, "1"))
+        return (color * count).ljust(10, "0")
+    if idle == "seconds":
+        dot = now.second // 6
+        return "0" * dot + "9" + "0" * (9 - dot)
     if idle == "clock":  # pixels 0-3 hour (8 4 2 1), 4-9 minute (32 16 8 4 2 1)
         hour = f"{now.hour % 12 or 12:04b}".replace("1", "2")
         return hour + f"{now.minute:06b}"
@@ -200,11 +254,8 @@ Tornado watches and warnings still show.</div>
 <select class="form-select mb-3" id="idle" name="idle" aria-label="When idle"
  onchange="this.form.submit()">{options}</select>
 </form>
-<div class="small text-body-secondary">
-<p class="mb-2"><b>Clock:</b> blue lights are the hour (8 4 2 1), green are the minute (32 16 8 4 2 1).</p>
-<p class="mb-0"><b>Temperature (F):</b> count the orange lights for tens, then the white lights for ones.
-Blue lights mean below zero.</p>
-</div></div></div>
+<dl class="small text-body-secondary mb-0">{descriptions}</dl>
+</div></div>
 </section>
 <section id="tab-test" hidden>
 <form method="post" action="/test" class="card"><div class="card-body">
@@ -350,6 +401,8 @@ class Web(BaseHTTPRequestHandler):
         values["place"] = values["place"] or "Location: enter a ZIP code and save"
         body = PAGE.format(message=html.escape(message), alert=alert,
                            tunes=buttons(TUNES), effects=buttons(EFFECTS),
+                           descriptions="".join(f"<dt>{name}</dt><dd>{text}</dd>"
+                                                for name, text in IDLE_INFO.values()),
                            weather=html.escape(weather_line),
                            time=datetime.now(TIMEZONE).strftime("%H:%M"), **values).encode()
         self.send_response(200)
@@ -497,7 +550,9 @@ def main():
         now = datetime.now(TIMEZONE)
         day = lights_on(current["on"], current["off"], now.strftime("%H:%M"))
         board.send(("D" if day else "Q") + board_letter()
-                   + "P" + frame(current["idle"], now, status["temp"]) + take_sound())
+                   + "I" + BOARD_MODES.get(current["idle"], "0")
+                   + "P" + frame(current["idle"], now, status["temp"],
+                                 status["weather"], status.get("risk")) + take_sound())
         time.sleep(1)
 
 

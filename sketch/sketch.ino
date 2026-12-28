@@ -29,7 +29,11 @@ void one(uint32_t color) {
 }
 
 // The idle display is "P" followed by one color digit for each pixel.
-const uint32_t COLORS[] = {OFF, GREEN, BLUE, 0xFF4000, 0x606060, PURPLE};
+// "I" followed by a digit picks an animation run here; 0 shows the Pi's pixels.
+const uint32_t COLORS[] = {OFF, GREEN, BLUE, 0xFF4000, 0x606060, PURPLE,
+                           RED, 0xFFC000, 0x803000, 0x00FFFF};
+char idleMode = '0';
+bool wantMode = false;
 uint8_t incoming[10], frame[10];
 uint8_t received = 10;  // 10 = not reading a frame
 bool hasFrame = false;
@@ -44,8 +48,10 @@ char sound = 0;  // tune or effect waiting to play, 'a' to 't'
 void readPi() {
   while (Serial.available()) {
     char c = Serial.read();
+    if (wantMode) { idleMode = c; wantMode = false; continue; }
+    if (c == 'I') { wantMode = true; continue; }
     if (c == 'P') { received = 0; continue; }
-    if (c >= '0' && c <= '5') {
+    if (c >= '0' && c <= '9') {
       if (received < 10) {
         incoming[received++] = c - '0';
         if (received == 10) {
@@ -201,6 +207,67 @@ void playSound(char which) {
   } else if (which == 't') TUNE(TREASURE);
 }
 
+uint32_t dim(uint32_t color, uint8_t level) {  // level 0-255
+  uint32_t r = ((color >> 16) & 255) * level / 255;
+  uint32_t g = ((color >> 8) & 255) * level / 255;
+  uint32_t b = (color & 255) * level / 255;
+  return r << 16 | g << 8 | b;
+}
+
+// Direction of each pixel from the middle of the board (x right, y to USB).
+const int8_t PIXEL_X[] = {-5, -9, -10, -9, -5, 5, 9, 10, 9, 5};
+const int8_t PIXEL_Y[] = {9, 5, 0, -5, -9, -9, -5, 0, 5, 9};
+
+void animate() {
+  static uint32_t stepped = 0;
+  static uint8_t spark[10];
+  uint32_t t = millis();
+
+  if (idleMode == '6') {  // sound meter
+    int lit = constrain(map(CircuitPlayground.mic.soundPressureLevel(10), 55, 90, 0, 10), 0, 10);
+    for (uint8_t i = 0; i < 10; i++)
+      CircuitPlayground.strip.setPixelColor(i, i >= lit ? OFF : i < 6 ? GREEN : i < 8 ? COLORS[7] : RED);
+  } else if (idleMode == '7') {  // tilt ball
+    float x = CircuitPlayground.motionX(), y = CircuitPlayground.motionY();
+    uint8_t low = 0;
+    float most = -1000;
+    for (uint8_t i = 0; i < 10; i++) {
+      float down = -(x * PIXEL_X[i] + y * PIXEL_Y[i]);
+      if (down > most) { most = down; low = i; }
+    }
+    CircuitPlayground.strip.clear();
+    if (x * x + y * y > 2) CircuitPlayground.strip.setPixelColor(low, COLORS[9]);
+    else for (uint8_t i = 0; i < 10; i++) CircuitPlayground.strip.setPixelColor(i, 0x101010);
+  } else if (idleMode == '8') {  // board temperature: orange tens, then white ones
+    int f = constrain((int)(CircuitPlayground.temperature() * 1.8 + 32.5), 0, 109);
+    uint8_t part = (t / 1000) % 5;
+    uint8_t count = part == 4 ? 0 : part < 2 ? f / 10 : f % 10;
+    for (uint8_t i = 0; i < 10; i++)
+      CircuitPlayground.strip.setPixelColor(i, i < count ? COLORS[part < 2 ? 3 : 4] : OFF);
+  } else {
+    if (idleMode == '4' && t - stepped >= 100) {  // twinkle
+      stepped = t;
+      for (uint8_t i = 0; i < 10; i++) spark[i] = spark[i] * 3 / 4;
+      if (random(3) == 0) spark[random(10)] = 255;
+    }
+    uint16_t wave = t % 4000;
+    uint8_t breath = 15 + (wave < 2000 ? wave : 4000 - wave) * 3L / 25;
+    uint8_t head = (t / 100) % 10;
+    for (uint8_t i = 0; i < 10; i++) {
+      uint32_t color = OFF;
+      if (idleMode == '1') color = CircuitPlayground.colorWheel(i * 256 / 10 + t / 20);
+      else if (idleMode == '2') color = dim(BLUE, breath);
+      else if (idleMode == '3') {
+        uint8_t behind = (head + 10 - i) % 10;
+        if (behind < 4) color = dim(COLORS[9], 255 >> (behind * 2));
+      } else if (idleMode == '4') color = dim(0xFFFFFF, spark[i]);
+      else if (idleMode == '5') color = (i + t / 700) % 2 ? RED : GREEN;
+      CircuitPlayground.strip.setPixelColor(i, color);
+    }
+  }
+  CircuitPlayground.strip.show();
+}
+
 void setup() {
   Serial.begin(9600);
   CircuitPlayground.begin();
@@ -231,7 +298,8 @@ void loop() {
   } else if (night) {
     fill(OFF);
   } else if (state == 'C') {
-    if (hasFrame) showFrame();
+    if (idleMode != '0') animate();
+    else if (hasFrame) showFrame();
     else one(GREEN);
     delay(20);
   } else if (state == 'E') {
