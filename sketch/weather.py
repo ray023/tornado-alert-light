@@ -220,8 +220,8 @@ A real watch or warning overrides it.</p>
 <section id="tab-fun" hidden>
 <form method="post" action="/sound" class="card"><div class="card-body">
 <h2 class="card-title h5">Just for fun</h2>
-<h3 class="h6">Tunes</h3><div class="d-flex flex-wrap gap-2 mb-3">{tunes}</div>
-<h3 class="h6">Game effects</h3><div class="d-flex flex-wrap gap-2">{effects}</div>
+<h3 class="h6">Tunes</h3><div class="d-grid gap-2 mb-3">{tunes}</div>
+<h3 class="h6">Game effects</h3><div class="d-grid gap-2">{effects}</div>
 </div></form>
 </section>
 <script>
