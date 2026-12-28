@@ -39,7 +39,7 @@ void showFrame() {
   CircuitPlayground.strip.show();
 }
 
-char sound = 0;  // tune or effect waiting to play, 'a' to 'j'
+char sound = 0;  // tune or effect waiting to play, 'a' to 't'
 
 void readPi() {
   while (Serial.available()) {
@@ -55,7 +55,7 @@ void readPi() {
       }
       continue;
     }
-    if (c >= 'a' && c <= 'j') { sound = c; continue; }
+    if (c >= 'a' && c <= 't') { sound = c; continue; }
     if (c == 'Q' || c == 'D') { night = c == 'Q'; continue; }
     if (c != 'C' && c != 'A' && c != 'W' && c != 'E') continue;
     heard = millis();
@@ -124,6 +124,33 @@ const uint16_t BIRTHDAY[] PROGMEM = {  // Happy Birthday
 const uint16_t COIN[] PROGMEM = {1047,70, 1568,350};
 const uint16_t OVER[] PROGMEM = {523,250, 415,250, 330,250, 262,700};
 
+const uint16_t TWINKLE[] PROGMEM = {  // Twinkle Twinkle Little Star
+  262,300, 262,300, 392,300, 392,300, 440,300, 440,300, 392,600,
+  349,300, 349,300, 330,300, 330,300, 294,300, 294,300, 262,600};
+const uint16_t JINGLE[] PROGMEM = {  // Jingle Bells
+  330,200, 330,200, 330,400, 330,200, 330,200, 330,400,
+  330,200, 392,200, 262,300, 294,100, 330,800};
+const uint16_t TELL[] PROGMEM = {  // William Tell
+  392,110, 392,110, 392,220, 392,110, 392,110, 392,220, 392,110, 392,110,
+  523,220, 587,220, 659,220, 392,110, 392,110, 392,220, 392,110, 392,110,
+  523,220, 659,110, 659,110, 587,220, 494,220, 392,400};
+const uint16_t KING[] PROGMEM = {  // In the Hall of the Mountain King
+  247,180, 277,180, 294,180, 330,180, 370,180, 294,180, 370,360,
+  349,180, 277,180, 349,360, 330,180, 262,180, 330,360,
+  247,180, 277,180, 294,180, 330,180, 370,180, 294,180, 370,180, 494,180,
+  440,180, 370,180, 294,180, 370,180, 440,600};
+const uint16_t CANCAN[] PROGMEM = {  // Can-Can
+  294,300, 330,150, 392,150, 370,150, 330,150, 440,300, 440,300,
+  440,150, 494,150, 370,150, 392,150, 330,300, 330,300,
+  330,150, 392,150, 370,150, 330,150, 294,150, 587,150, 554,150, 494,150,
+  440,150, 392,150, 370,150, 330,150, 294,400};
+
+const uint16_t LIFE[] PROGMEM = {659,100, 784,100, 1319,100, 1047,100, 1175,100, 1568,250};
+const uint16_t LEVEL[] PROGMEM = {
+  523,100, 659,100, 784,100, 1047,250, 0,80, 932,120, 1047,500};
+const uint16_t TREASURE[] PROGMEM = {
+  784,120, 740,120, 622,120, 440,120, 415,120, 659,120, 831,120, 1047,500};
+
 // Plays one note. Returns false to stop because a watch or warning arrived.
 bool note(uint16_t freq, uint16_t ms) {
   readPi();
@@ -159,6 +186,19 @@ void playSound(char which) {
   else if (which == 'i') {                            // power-up
     for (uint16_t base = 300; base <= 800; base += 100) sweep(base, base + 400, 100, 25);
   } else if (which == 'j') TUNE(OVER);
+  else if (which == 'k') TUNE(TWINKLE);
+  else if (which == 'l') TUNE(JINGLE);
+  else if (which == 'm') TUNE(TELL);
+  else if (which == 'n') TUNE(KING);
+  else if (which == 'o') TUNE(CANCAN);
+  else if (which == 'p') TUNE(LIFE);
+  else if (which == 'q') TUNE(LEVEL);
+  else if (which == 'r') {                            // teleport
+    for (uint8_t i = 0; i < 3; i++) { sweep(300, 1500, 150, 15); sweep(1500, 300, -150, 15); }
+  } else if (which == 's') {                          // explosion
+    for (uint8_t i = 0; i < 40; i++)
+      if (!note(random(60, 400 - i * 7), 20)) return;
+  } else if (which == 't') TUNE(TREASURE);
 }
 
 void setup() {

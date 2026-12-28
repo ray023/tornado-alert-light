@@ -247,8 +247,12 @@ TESTS = {"C": "Clear", "A": "Watch", "W": "Warning"}
 TEST_SECONDS = 30
 test = {"letter": "", "until": 0, "restart": False, "sound": ""}
 TUNES = {"a": "Ode to Joy", "b": "F&uuml;r Elise", "c": "Beethoven's 5th",
-         "d": "Korobeiniki (Tetris)", "e": "Happy Birthday"}
-EFFECTS = {"f": "Coin", "g": "Jump", "h": "Laser", "i": "Power-up", "j": "Game over"}
+         "d": "Korobeiniki (Tetris)", "e": "Happy Birthday",
+         "k": "Twinkle Twinkle", "l": "Jingle Bells", "m": "William Tell",
+         "n": "Mountain King", "o": "Can-Can"}
+EFFECTS = {"f": "Coin", "g": "Jump", "h": "Laser", "i": "Power-up", "j": "Game over",
+           "p": "Extra life", "q": "Level complete", "r": "Teleport",
+           "s": "Explosion", "t": "Treasure"}
 
 
 def take_sound():
