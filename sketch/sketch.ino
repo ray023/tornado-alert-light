@@ -51,6 +51,24 @@ void showFrame() {
 
 char sound = 0;  // tune or effect waiting to play, 'a' to 't'
 
+// Reports each new button press to the Pi: "l" or "r", in capitals if it
+// muted the siren. A wave is reported the same way with "h".
+void pollButtons() {
+  static bool was[2];
+  static uint32_t at[2];
+  for (uint8_t i = 0; i < 2; i++) {
+    bool down = i ? CircuitPlayground.rightButton() : CircuitPlayground.leftButton();
+    if (down && !was[i] && millis() - at[i] > 200) {
+      at[i] = millis();
+      bool mutes = state == 'W' && !muted;
+      if (mutes) muted = true;
+      char c = i ? 'r' : 'l';
+      Serial.write(mutes ? c - 32 : c);
+    }
+    was[i] = down;
+  }
+}
+
 void readPi() {
   while (Serial.available()) {
     char c = Serial.read();
@@ -119,7 +137,10 @@ void warning() {
     fill(p ? OFF : RED);
     if (!muted) CircuitPlayground.playTone(p ? 700 : 1100, 240, false);
   }
-  if (p && t % 250 > 20 && waved()) muted = true;
+  if (p && t % 250 > 20 && waved()) {
+    Serial.write(muted ? 'h' : 'H');
+    muted = true;
+  }
   delay(10);
 }
 
@@ -173,6 +194,7 @@ const uint16_t TREASURE[] PROGMEM = {
 // Plays one note. Returns false to stop because a watch or warning arrived.
 bool note(uint16_t freq, uint16_t ms) {
   readPi();
+  pollButtons();
   if (state == 'A' || state == 'W') return false;
   if (freq) CircuitPlayground.playTone(freq, ms);
   else delay(ms);
@@ -300,8 +322,8 @@ void loop() {
   // The board keeps count, so morning arrives even if the Pi stays silent.
   if (night && millis() - wakeSet >= wakeMinutes * 60000UL) night = false;
 
+  pollButtons();
   if (state == 'W') {
-    if (CircuitPlayground.leftButton() || CircuitPlayground.rightButton()) muted = true;
     warning();
     return;
   }

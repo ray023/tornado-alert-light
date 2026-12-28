@@ -5,12 +5,14 @@ python3 weather.py --test   show watch, then warning, on the board
 """
 import html
 import json
+import sqlite3
 import struct
 import sys
 import threading
 import time
 import urllib.request
 import zlib
+from contextlib import closing
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -253,7 +255,17 @@ setInterval(link, 5000);
 <li class="nav-item"><button type="button" class="nav-link" data-tab="settings">Settings</button></li>
 <li class="nav-item"><button type="button" class="nav-link" data-tab="idle">Idle</button></li>
 <li class="nav-item"><button type="button" class="nav-link" data-tab="fun">Fun</button></li>
+<li class="nav-item"><button type="button" class="nav-link px-1" data-tab="feedback">Feedback</button></li>
 </ul>
+<section id="tab-feedback" hidden>
+<div class="card"><div class="card-body">
+<p class="form-text">Button presses and waves, newest first (Central time). Reload to update.</p>
+<table class="table table-striped table-sm mb-0">
+<thead><tr><th>When</th><th>Feedback</th></tr></thead>
+<tbody>{feedback}</tbody>
+</table>
+</div></div>
+</section>
 <section id="tab-settings" hidden>
 <form id="settings" method="post" action="/" class="card"><div class="card-body">
 <h2 class="card-title h5 mb-3">Settings</h2>
@@ -456,6 +468,7 @@ class Web(BaseHTTPRequestHandler):
         values["place"] = values["place"] or "Location: enter a ZIP code and save"
         body = PAGE.format(message=html.escape(message), alert=alert,
                            tunes=buttons(TUNES), effects=buttons(EFFECTS),
+                           feedback=feedback_rows(),
                            selected=IDLE_INFO.get(values["idle"], ("", ""))[1],
                            descriptions="".join(f"<dt>{name}</dt><dd>{text}</dd>"
                                                 for key, (name, text) in IDLE_INFO.items()
@@ -534,6 +547,41 @@ class Web(BaseHTTPRequestHandler):
         self.page(message)
 
 
+DATABASE = Path.home() / ".weatherpi.db"  # outside the repo
+INPUTS = {"l": "Left button", "r": "Right button", "h": "Hand wave"}
+
+
+def query(sql, values=()):
+    with closing(sqlite3.connect(DATABASE, timeout=5)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS feedback (at TEXT, what TEXT)")
+        return db.execute(sql, values).fetchall()
+
+
+def record(reply):
+    """Save each button press or wave in the board's reply."""
+    for char in reply:
+        what = INPUTS.get(char.lower())
+        if not what:
+            continue
+        if char.isupper():
+            what += " (muted the siren)"
+        try:
+            at = datetime.now(TIMEZONE).strftime("%Y-%m-%d %H:%M:%S")
+            query("INSERT INTO feedback VALUES (?, ?)", (at, what))
+        except sqlite3.Error as error:  # never let this stop the alerts
+            print("Could not save feedback:", error)
+
+
+def feedback_rows():
+    """Table rows for the newest 100 entries."""
+    try:
+        rows = query("SELECT at, what FROM feedback ORDER BY rowid DESC LIMIT 100")
+    except sqlite3.Error:
+        return '<tr><td colspan="2">Could not read the database.</td></tr>'
+    return "".join(f"<tr><td>{html.escape(at)}</td><td>{html.escape(what)}</td></tr>"
+                   for at, what in rows) or '<tr><td colspan="2">Nothing yet.</td></tr>'
+
+
 class Board:
     port = None
 
@@ -543,8 +591,11 @@ class Board:
                 self.port = serial.Serial(PORT, 9600, write_timeout=2)
                 time.sleep(2)
             self.port.write(text.encode())
-            if self.port.in_waiting and b"." in self.port.read(self.port.in_waiting):
-                status["heard"] = time.monotonic()
+            if self.port.in_waiting:
+                reply = self.port.read(self.port.in_waiting).decode("ascii", "ignore")
+                if "." in reply:
+                    status["heard"] = time.monotonic()
+                record(reply)
         except (OSError, serial.SerialException) as error:
             print("Board not reachable:", error)
             self.port = None
