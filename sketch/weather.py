@@ -196,11 +196,10 @@ Tornado watches and warnings still show.</div>
 <section id="tab-idle" hidden>
 <div class="card"><div class="card-body">
 <h2 class="card-title h5">When idle</h2>
-<select class="form-select mb-3" id="idle" name="idle" form="settings" aria-label="When idle">{options}</select>
-<div class="row g-3 mb-3">
-<div class="col-6"><button type="reset" form="settings" class="btn btn-outline-secondary w-100">Cancel</button></div>
-<div class="col-6"><button form="settings" class="btn btn-primary w-100">Save</button></div>
-</div>
+<form method="post" action="/">
+<select class="form-select mb-3" id="idle" name="idle" aria-label="When idle"
+ onchange="this.form.submit()">{options}</select>
+</form>
 <div class="small text-body-secondary">
 <p class="mb-2"><b>Clock:</b> blue lights are the hour (8 4 2 1), green are the minute (32 16 8 4 2 1).</p>
 <p class="mb-0"><b>Temperature (F):</b> count the orange lights for tens, then the white lights for ones.
@@ -387,6 +386,8 @@ class Web(BaseHTTPRequestHandler):
             return
         new, message = {}, "Saved."
         for key in ("on", "off"):
+            if key not in form:
+                continue  # the Idle tab sends only its own choice
             try:
                 new[key] = datetime.strptime(form.get(key, ""), "%H:%M").strftime("%H:%M")
             except ValueError:
