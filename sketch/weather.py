@@ -254,7 +254,11 @@ Tornado watches and warnings still show.</div>
 <select class="form-select mb-3" id="idle" name="idle" aria-label="When idle"
  onchange="this.form.submit()">{options}</select>
 </form>
-<dl class="small text-body-secondary mb-0">{descriptions}</dl>
+<p>{selected}</p>
+<details class="small text-body-secondary">
+<summary>Other options</summary>
+<dl class="mt-2 mb-0">{descriptions}</dl>
+</details>
 </div></div>
 </section>
 <section id="tab-test" hidden>
@@ -401,8 +405,10 @@ class Web(BaseHTTPRequestHandler):
         values["place"] = values["place"] or "Location: enter a ZIP code and save"
         body = PAGE.format(message=html.escape(message), alert=alert,
                            tunes=buttons(TUNES), effects=buttons(EFFECTS),
+                           selected=IDLE_INFO.get(values["idle"], ("", ""))[1],
                            descriptions="".join(f"<dt>{name}</dt><dd>{text}</dd>"
-                                                for name, text in IDLE_INFO.values()),
+                                                for key, (name, text) in IDLE_INFO.items()
+                                                if key != values["idle"]),
                            weather=html.escape(weather_line),
                            time=datetime.now(TIMEZONE).strftime("%H:%M"), **values).encode()
         self.send_response(200)
