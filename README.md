@@ -1,4 +1,4 @@
-# weatherpi: tornado alert light
+# tornado-alert-light
 
 A Raspberry Pi watches National Weather Service tornado alerts and drives an Adafruit Circuit Playground Classic over USB. A web page on the Pi controls it.
 
