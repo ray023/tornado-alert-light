@@ -148,7 +148,8 @@ Tornado watches and warnings still show.</div>
 <input class="form-control" id="zip" name="zip" value="{zip}" pattern="[0-9]{{5}}" inputmode="numeric"></div>
 <div class="col-sm-6"><label class="form-label" for="idle">When idle</label>
 <select class="form-select" id="idle" name="idle">{options}</select></div>
-<div class="col-12"><button class="btn btn-primary w-100">Save</button></div>
+<div class="col-6"><button type="reset" class="btn btn-outline-secondary w-100">Cancel</button></div>
+<div class="col-6"><button class="btn btn-primary w-100">Save</button></div>
 </div></div></form>
 <div class="card mt-3"><div class="card-body small text-body-secondary">
 <p class="mb-2"><b>Clock:</b> blue lights are the hour (8 4 2 1), green are the minute (32 16 8 4 2 1).</p>
