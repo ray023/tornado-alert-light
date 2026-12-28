@@ -281,8 +281,9 @@ void loop() {
     sound = 0;
     if (state != 'A' && state != 'W') playSound(which);
   }
+  // Has the Pi checked in? Also true if it never has since power-up.
   // A warning stays on even if the Pi goes quiet.
-  if (state != '?' && state != 'W' && millis() - heard > LINK_TIMEOUT_MS) state = 'E';
+  if (state != 'W' && millis() - heard > LINK_TIMEOUT_MS) state = 'E';
 
   if (state == 'W') {
     if (CircuitPlayground.leftButton() || CircuitPlayground.rightButton()) muted = true;
@@ -295,6 +296,8 @@ void loop() {
 
   if (state == 'A') {
     fill(night && millis() % 2000 >= 200 ? OFF : YELLOW);  // blink at bedtime
+  } else if (state == 'E') {
+    fill(millis() % 1000 < 500 ? PURPLE : OFF);  // blinks even at bedtime
   } else if (night) {
     fill(OFF);
   } else if (state == 'C') {
@@ -302,8 +305,6 @@ void loop() {
     else if (hasFrame) showFrame();
     else one(GREEN);
     delay(20);
-  } else if (state == 'E') {
-    one(PURPLE);
   } else {
     one(BLUE);
   }

@@ -522,12 +522,14 @@ def main():
     print("Web page on port", WEB_PORT)
 
     until = None
+    last_ok = float("-inf")  # when alerts were last fetched
     next_alerts = next_conditions = next_risk = 0
     while True:
         with lock:
             if moved.is_set():  # forget everything about the old location
                 moved.clear()
                 until = None
+                last_ok = float("-inf")
                 next_alerts = next_conditions = next_risk = 0
                 status.update(alert="E", temp=None, weather="not checked yet", risk=None)
             current = dict(settings)
@@ -546,10 +548,13 @@ def main():
             next_alerts = time.monotonic() + interval
             try:
                 status["alert"], until = tornado_alerts(current["point"])
+                last_ok = time.monotonic()
             except Exception as error:
                 print("Alert check failed:", error)
                 # Keep an unexpired watch or warning; otherwise show the fault.
-                if not (until and until > datetime.now(timezone.utc)):
+                # One failed check is not a fault; five minutes of them is.
+                if (not (until and until > datetime.now(timezone.utc))
+                        and time.monotonic() - last_ok > 300):
                     status["alert"] = "E"
         if current["station"] and time.monotonic() >= next_conditions:
             next_conditions = time.monotonic() + 600
