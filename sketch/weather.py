@@ -220,8 +220,12 @@ A real watch or warning overrides it.</p>
 <section id="tab-fun" hidden>
 <form method="post" action="/sound" class="card"><div class="card-body">
 <h2 class="card-title h5">Just for fun</h2>
-<h3 class="h6">Tunes</h3><div class="d-grid gap-2 mb-3">{tunes}</div>
-<h3 class="h6">Game effects</h3><div class="d-grid gap-2">{effects}</div>
+<div class="nav nav-pills nav-fill mb-3">
+<button type="button" class="nav-link" data-sub="tunes">Tunes</button>
+<button type="button" class="nav-link" data-sub="effects">Game Effects</button>
+</div>
+<div id="sub-tunes"><div class="d-grid gap-2">{tunes}</div></div>
+<div id="sub-effects" hidden><div class="d-grid gap-2">{effects}</div></div>
 </div></form>
 </section>
 <script>
@@ -236,6 +240,16 @@ function show(name) {{
 for (const b of document.querySelectorAll("[data-tab]")) b.onclick = () => show(b.dataset.tab);
 document.addEventListener("invalid", () => show("settings"), true);
 show(sessionStorage.getItem("tab") || "test");
+function showSub(name) {{
+  for (const b of document.querySelectorAll("[data-sub]")) {{
+    const on = b.dataset.sub === name;
+    b.classList.toggle("active", on);
+    document.getElementById("sub-" + b.dataset.sub).hidden = !on;
+  }}
+  sessionStorage.setItem("sub", name);
+}}
+for (const b of document.querySelectorAll("[data-sub]")) b.onclick = () => showSub(b.dataset.sub);
+showSub(sessionStorage.getItem("sub") || "tunes");
 </script>
 </main>
 </body></html>
