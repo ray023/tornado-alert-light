@@ -345,7 +345,9 @@ It starts blinking at lights-on time if the problem remains.</li>
 <li><b>A completely dark board in the daytime may mean the Pi has lost power</b>, unless the idle
 option is Off.</li>
 </ul>
-<p class="mb-0"><b>This is a backup, not your only warning.</b> Keep phone emergency alerts on.</p>
+<p class="mb-0"><b>Use this only as a secondary, extra tornado warning.</b> It does not replace official warnings
+such as phone emergency alerts, a NOAA weather radio or outdoor sirens. It can fail, for example when
+the power or internet goes out.</p>
 </div></details>
 </section>
 <section id="tab-fun" hidden>

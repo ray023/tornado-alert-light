@@ -2,7 +2,7 @@
 
 A Raspberry Pi watches National Weather Service tornado alerts and drives an Adafruit Circuit Playground Classic over USB. A web page on the Pi controls it.
 
-**This is a backup, not your only warning.** Keep phone emergency alerts or a NOAA weather radio on.
+**Use this only as a secondary, extra tornado warning.** It does not replace official warnings such as phone emergency alerts, a NOAA weather radio or outdoor sirens. It can fail, for example when the power or internet goes out.
 
 ## Files
 
