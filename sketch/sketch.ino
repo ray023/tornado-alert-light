@@ -56,6 +56,7 @@ void readPi() {
     if (c == 'Q' || c == 'D') { night = c == 'Q'; continue; }
     if (c != 'C' && c != 'A' && c != 'W' && c != 'E') continue;
     heard = millis();
+    Serial.write('.');  // reply so the web page knows the board is listening
     if (c == state) continue;
     state = c;
     if (c == 'C') muted = false;

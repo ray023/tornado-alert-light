@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 import serial  # sudo apt install python3-serial
 
-PORT = "/dev/ttyACM0"
+PORT = "/dev/serial/by-id/usb-Adafruit_Circuit_Playground-if00"  # ttyACM number can change
 WEB_PORT = 8080
 CONFIG = Path.home() / ".weatherpi.json"  # outside the repo, never committed
 NWS = "https://api.weather.gov"
@@ -114,6 +114,22 @@ PAGE = """<!doctype html>
 </div></nav>
 <main class="container pb-4" style="max-width:34rem">
 <p class="text-info" role="status">{message}</p>
+<p class="text-center"><span id="link" class="badge text-bg-secondary">Checking board...</span></p>
+<script>
+async function link() {{
+  let text = "Cannot reach the Pi", color = "secondary";
+  try {{
+    const ok = await (await fetch("/link", {{signal: AbortSignal.timeout(4000)}})).json();
+    text = ok ? "Circuit Playground connected" : "Circuit Playground not responding";
+    color = ok ? "success" : "danger";
+  }} catch (e) {{}}
+  const badge = document.getElementById("link");
+  badge.textContent = text;
+  badge.className = "badge text-bg-" + color;
+}}
+link();
+setInterval(link, 5000);
+</script>
 <div class="alert alert-{color} text-center">
 <div class="small">{place}</div>
 <div class="fs-3 fw-bold">Alert: {alert}</div>
@@ -144,6 +160,11 @@ Blue lights mean below zero.</p>
 """
 
 
+def linked():
+    """True if the board has replied in the last 10 seconds."""
+    return time.monotonic() - status.get("heard", float("-inf")) < 10
+
+
 class Web(BaseHTTPRequestHandler):
     def page(self, message=""):
         with lock:
@@ -167,7 +188,14 @@ class Web(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        self.page()
+        if self.path != "/link":
+            return self.page()
+        body = json.dumps(linked()).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self):
         length = min(int(self.headers.get("Content-Length", 0)), 1000)
@@ -205,6 +233,8 @@ class Board:
                 self.port = serial.Serial(PORT, 9600, write_timeout=2)
                 time.sleep(2)
             self.port.write(text.encode())
+            if self.port.in_waiting and b"." in self.port.read(self.port.in_waiting):
+                status["heard"] = time.monotonic()
         except (OSError, serial.SerialException) as error:
             print("Board not reachable:", error)
             self.port = None
