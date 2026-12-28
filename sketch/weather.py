@@ -160,6 +160,11 @@ A real watch or warning overrides it.</p>
 <button class="btn btn-outline-warning" name="test" value="A">Watch</button>
 <button class="btn btn-outline-danger" name="test" value="W">Warning</button>
 </div></div></form>
+<form method="post" action="/sound" class="card mt-3"><div class="card-body">
+<h2 class="card-title h5">Just for fun</h2>
+<h3 class="h6">Tunes</h3><div class="d-flex flex-wrap gap-2 mb-3">{tunes}</div>
+<h3 class="h6">Game effects</h3><div class="d-flex flex-wrap gap-2">{effects}</div>
+</div></form>
 <div class="card mt-3"><div class="card-body small text-body-secondary">
 <p class="mb-2"><b>Clock:</b> blue lights are the hour (8 4 2 1), green are the minute (32 16 8 4 2 1).</p>
 <p class="mb-0"><b>Temperature (F):</b> count the orange lights for tens, then the white lights for ones.
@@ -172,7 +177,22 @@ Blue lights mean below zero.</p>
 
 TESTS = {"C": "Clear", "A": "Watch", "W": "Warning"}
 TEST_SECONDS = 30
-test = {"letter": "", "until": 0, "restart": False}
+test = {"letter": "", "until": 0, "restart": False, "sound": ""}
+TUNES = {"a": "Ode to Joy", "b": "F&uuml;r Elise", "c": "Beethoven's 5th",
+         "d": "Korobeiniki (Tetris)", "e": "Happy Birthday"}
+EFFECTS = {"f": "Coin", "g": "Jump", "h": "Laser", "i": "Power-up", "j": "Game over"}
+
+
+def take_sound():
+    """The requested sound, once. Dropped during a real watch or warning."""
+    with lock:
+        sound, test["sound"] = test["sound"], ""
+        return "" if status["alert"] in ("A", "W") else sound
+
+
+def buttons(sounds):
+    return "".join(f'<button class="btn btn-outline-info" name="sound" value="{key}">{name}</button>'
+                   for key, name in sounds.items())
 
 
 def board_letter():
@@ -209,6 +229,7 @@ class Web(BaseHTTPRequestHandler):
                        f"within {TEST_SECONDS} seconds.")
         values["place"] = values["place"] or "Location: enter a ZIP code and save"
         body = PAGE.format(message=html.escape(message), alert=alert,
+                           tunes=buttons(TUNES), effects=buttons(EFFECTS),
                            weather=html.escape(weather),
                            time=datetime.now(TIMEZONE).strftime("%H:%M"), **values).encode()
         self.send_response(200)
@@ -237,6 +258,16 @@ class Web(BaseHTTPRequestHandler):
                     test.update(letter=letter, restart=True,
                                 until=time.monotonic() + TEST_SECONDS)
             self.send_response(303)  # so that refreshing does not repeat the test
+            self.send_header("Location", "/")
+            self.end_headers()
+            return
+        if self.path == "/sound":
+            sound = form.get("sound")
+            with lock:
+                if sound in TUNES | EFFECTS and status["alert"] not in ("A", "W"):
+                    # A sound ends any running test.
+                    test.update(sound=sound, letter="", restart=True)
+            self.send_response(303)
             self.send_header("Location", "/")
             self.end_headers()
             return
@@ -326,7 +357,7 @@ def main():
         now = datetime.now(TIMEZONE)
         day = lights_on(current["on"], current["off"], now.strftime("%H:%M"))
         board.send(("D" if day else "Q") + board_letter()
-                   + "P" + frame(current["idle"], now, status["temp"]))
+                   + "P" + frame(current["idle"], now, status["temp"]) + take_sound())
         time.sleep(1)
 
 

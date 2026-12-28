@@ -39,6 +39,8 @@ void showFrame() {
   CircuitPlayground.strip.show();
 }
 
+char sound = 0;  // tune or effect waiting to play, 'a' to 'j'
+
 void readPi() {
   while (Serial.available()) {
     char c = Serial.read();
@@ -53,6 +55,7 @@ void readPi() {
       }
       continue;
     }
+    if (c >= 'a' && c <= 'j') { sound = c; continue; }
     if (c == 'Q' || c == 'D') { night = c == 'Q'; continue; }
     if (c != 'C' && c != 'A' && c != 'W' && c != 'E') continue;
     heard = millis();
@@ -101,6 +104,63 @@ void warning() {
   delay(10);
 }
 
+// Public domain tunes as {Hz, ms} pairs. 0 Hz is a rest.
+const uint16_t ODE[] PROGMEM = {  // Ode to Joy
+  330,300, 330,300, 349,300, 392,300, 392,300, 349,300, 330,300, 294,300,
+  262,300, 262,300, 294,300, 330,300, 330,450, 294,150, 294,600};
+const uint16_t ELISE[] PROGMEM = {  // Fur Elise
+  659,180, 622,180, 659,180, 622,180, 659,180, 494,180, 587,180, 523,180, 440,500,
+  0,100, 262,180, 330,180, 440,180, 494,500, 0,100, 330,180, 415,180, 494,180, 523,500};
+const uint16_t FIFTH[] PROGMEM = {  // Beethoven's Fifth
+  392,160, 392,160, 392,160, 311,900, 0,250, 349,160, 349,160, 349,160, 294,1200};
+const uint16_t KOROB[] PROGMEM = {  // Korobeiniki
+  659,400, 494,200, 523,200, 587,400, 523,200, 494,200, 440,400, 440,200, 523,200,
+  659,400, 587,200, 523,200, 494,600, 523,200, 587,400, 659,400, 523,400, 440,400, 440,400};
+const uint16_t BIRTHDAY[] PROGMEM = {  // Happy Birthday
+  392,230, 392,120, 440,350, 392,350, 523,350, 494,700,
+  392,230, 392,120, 440,350, 392,350, 587,350, 523,700};
+
+// Original arcade-style effects.
+const uint16_t COIN[] PROGMEM = {1047,70, 1568,350};
+const uint16_t OVER[] PROGMEM = {523,250, 415,250, 330,250, 262,700};
+
+// Plays one note. Returns false to stop because a watch or warning arrived.
+bool note(uint16_t freq, uint16_t ms) {
+  readPi();
+  if (state == 'A' || state == 'W') return false;
+  if (freq) CircuitPlayground.playTone(freq, ms);
+  else delay(ms);
+  return true;
+}
+
+void tune(const uint16_t *notes, uint8_t values) {
+  for (uint8_t i = 0; i < values; i += 2) {
+    if (!note(pgm_read_word(notes + i), pgm_read_word(notes + i + 1))) return;
+    delay(20);
+  }
+}
+
+void sweep(uint16_t from, uint16_t to, int16_t step, uint8_t ms) {
+  for (int16_t f = from; step > 0 ? f <= (int16_t)to : f >= (int16_t)to; f += step)
+    if (!note(f, ms)) return;
+}
+
+#define TUNE(name) tune(name, sizeof(name) / sizeof(name[0]))
+
+void playSound(char which) {
+  if (which == 'a') TUNE(ODE);
+  else if (which == 'b') TUNE(ELISE);
+  else if (which == 'c') TUNE(FIFTH);
+  else if (which == 'd') TUNE(KOROB);
+  else if (which == 'e') TUNE(BIRTHDAY);
+  else if (which == 'f') TUNE(COIN);
+  else if (which == 'g') sweep(250, 900, 50, 15);    // jump
+  else if (which == 'h') sweep(2000, 300, -100, 12);  // laser
+  else if (which == 'i') {                            // power-up
+    for (uint16_t base = 300; base <= 800; base += 100) sweep(base, base + 400, 100, 25);
+  } else if (which == 'j') TUNE(OVER);
+}
+
 void setup() {
   Serial.begin(9600);
   CircuitPlayground.begin();
@@ -109,6 +169,11 @@ void setup() {
 
 void loop() {
   readPi();
+  if (sound) {
+    char which = sound;
+    sound = 0;
+    if (state != 'A' && state != 'W') playSound(which);
+  }
   // A warning stays on even if the Pi goes quiet.
   if (state != '?' && state != 'W' && millis() - heard > LINK_TIMEOUT_MS) state = 'E';
 
