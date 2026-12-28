@@ -11,7 +11,6 @@ A Raspberry Pi watches National Weather Service tornado alerts and drives an Ada
 | `sketch/weather.py` | Pi program: alerts, weather, web app, databases |
 | `sketch/sketch.ino` | Circuit Playground program |
 | `sketch/weatherpi.service` | Starts `weather.py` at boot |
-| `projects/hot_hands/` | Hot Hands two-player game |
 
 ## Hardware
 
