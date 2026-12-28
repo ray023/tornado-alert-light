@@ -1,23 +1,35 @@
 """Watch National Weather Service tornado alerts and tell the Circuit Playground.
 
-python3 weather.py          run (asks for a ZIP code the first time)
+python3 weather.py          run, then set it up at http://<this Pi>:8080
 python3 weather.py --test   show watch, then warning, on the board
 """
+import html
 import json
 import sys
+import threading
 import time
 import urllib.request
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 from zoneinfo import ZoneInfo
 
 import serial  # sudo apt install python3-serial
 
 PORT = "/dev/ttyACM0"
+WEB_PORT = 8080
 CONFIG = Path.home() / ".weatherpi.json"  # outside the repo, never committed
 NWS = "https://api.weather.gov"
 TIMEZONE = ZoneInfo("America/Chicago")
-BEDTIME, WAKE = (21, 30), (7, 0)  # hour, minute
+IDLE_MODES = {"status": "Green light", "clock": "Binary clock", "temp": "Outside temperature"}
+
+# Equal on and off times mean the lights are always on.
+settings = {"zip": "", "place": "", "point": "", "station": "",
+            "on": "07:00", "off": "21:30", "idle": "status"}
+status = {"alert": "E", "temp": None, "weather": "not checked yet"}
+lock = threading.Lock()
+moved = threading.Event()  # set when the ZIP code changes
 
 
 def get(url):
@@ -26,26 +38,14 @@ def get(url):
         return json.load(response)
 
 
-def location():
-    if CONFIG.exists():
-        return json.loads(CONFIG.read_text())
-    if not sys.stdin.isatty():
-        sys.exit("No location yet. Run weather.py by hand once.")
-    while True:
-        zip_code = input("US ZIP code: ").strip()
-        try:
-            if len(zip_code) != 5 or not zip_code.isdigit():
-                raise ValueError("enter 5 digits")
-            place = get(f"https://api.zippopotam.us/us/{zip_code}")["places"][0]
-            point = f"{float(place['latitude']):.4f},{float(place['longitude']):.4f}"
-            station = get(get(f"{NWS}/points/{point}")["properties"]["observationStations"])
-            config = {"point": point, "station": station["features"][0]["id"]}
-        except Exception as error:
-            print("Lookup failed:", error)
-            continue
-        CONFIG.write_text(json.dumps(config))
-        print("Saved location:", place["place name"], place["state abbreviation"])
-        return config
+def lookup(zip_code):
+    if len(zip_code) != 5 or not zip_code.isdigit():
+        raise ValueError("enter a 5 digit ZIP code")
+    place = get(f"https://api.zippopotam.us/us/{zip_code}")["places"][0]
+    point = f"{float(place['latitude']):.4f},{float(place['longitude']):.4f}"
+    station = get(get(f"{NWS}/points/{point}")["properties"]["observationStations"])
+    return {"zip": zip_code, "place": f"{place['place name']} {place['state abbreviation']}",
+            "point": point, "station": station["features"][0]["id"]}
 
 
 def tornado_alerts(point):
@@ -66,16 +66,113 @@ def tornado_alerts(point):
     return letter, until
 
 
-def bedtime():
-    now = datetime.now(TIMEZONE)
-    return not WAKE <= (now.hour, now.minute) < BEDTIME
-
-
 def conditions(station):
+    """Return (temperature in F or None, description)."""
     now = get(f"{station}/observations/latest")["properties"]
     celsius = now["temperature"]["value"]
-    temp = "?" if celsius is None else f"{celsius * 9 / 5 + 32:.0f}F"
-    return f"{temp} {now['textDescription']}"
+    temp = None if celsius is None else round(celsius * 9 / 5 + 32)
+    return temp, now["textDescription"]
+
+
+def lights_on(on, off, now):
+    """Times are "HH:MM" strings. The on period may run past midnight."""
+    if on == off:
+        return True
+    if on < off:
+        return on <= now < off
+    return now >= on or now < off
+
+
+def frame(idle, now, temp):
+    """Colors for the 10 pixels: 0 off, 1 green, 2 blue, 3 orange, 4 white, 5 purple."""
+    if idle == "clock":  # pixels 0-3 hour (8 4 2 1), 4-9 minute (32 16 8 4 2 1)
+        hour = f"{now.hour % 12 or 12:04b}".replace("1", "2")
+        return hour + f"{now.minute:06b}"
+    if idle == "temp":  # tens for 2 seconds, ones for 2 seconds, 1 second gap
+        if temp is None:
+            return "5000000000"
+        tens, ones = divmod(min(abs(temp), 109), 10)
+        phase = now.second % 5
+        if phase == 4:
+            return "0" * 10
+        count, color = (tens, "3") if phase < 2 else (ones, "4")
+        if temp < 0:
+            color = "2"
+        return (color * count).ljust(10, "0")
+    return "1000000000"
+
+
+PAGE = """<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>weatherpi</title>
+<style>body{{font:18px sans-serif;max-width:28em;margin:1em auto;padding:0 1em}}
+input,select,button{{font:inherit}}</style>
+<h1>weatherpi</h1>
+<p><b>{message}</b></p>
+<p>{place}<br>Alert: {alert}<br>Weather: {weather}<br>Time: {time}</p>
+<form method="post" action="/">
+<p>Lights on at <input type="time" name="on" value="{on}" required></p>
+<p>Lights off at <input type="time" name="off" value="{off}" required><br>
+<small>Central time. Same time for both = always on.
+Tornado watches and warnings still show.</small></p>
+<p>Alert ZIP code <input name="zip" value="{zip}" pattern="[0-9]{{5}}" size="6"></p>
+<p>When idle <select name="idle">{options}</select></p>
+<button>Save</button>
+</form>
+<p><small>Clock: blue lights are the hour (8 4 2 1), green are the minute (32 16 8 4 2 1).<br>
+Temperature (F): count the orange lights for tens, then the white lights for ones.
+Blue lights mean below zero.</small></p>
+"""
+
+
+class Web(BaseHTTPRequestHandler):
+    def page(self, message=""):
+        with lock:
+            values = {key: html.escape(value) for key, value in settings.items()}
+            alert = {"C": "clear", "A": "TORNADO WATCH", "W": "TORNADO WARNING",
+                     "E": "unknown"}[status["alert"]]
+            weather = status["weather"]
+        values["options"] = "".join(
+            f'<option value="{key}"{" selected" if key == values["idle"] else ""}>{name}</option>'
+            for key, name in IDLE_MODES.items())
+        values["place"] = values["place"] or "Location: enter a ZIP code and save"
+        body = PAGE.format(message=html.escape(message), alert=alert,
+                           weather=html.escape(weather),
+                           time=datetime.now(TIMEZONE).strftime("%H:%M"), **values).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self.page()
+
+    def do_POST(self):
+        length = min(int(self.headers.get("Content-Length", 0)), 1000)
+        form = {k: v[0] for k, v in parse_qs(self.rfile.read(length).decode()).items()}
+        new, message = {}, "Saved."
+        for key in ("on", "off"):
+            try:
+                new[key] = datetime.strptime(form.get(key, ""), "%H:%M").strftime("%H:%M")
+            except ValueError:
+                message = "Saved, except an invalid time."
+        if form.get("idle") in IDLE_MODES:
+            new["idle"] = form["idle"]
+        zip_code = form.get("zip", "").strip()
+        # An older config has no ZIP, so a blank box keeps the current location.
+        if zip_code and zip_code != settings["zip"]:
+            try:
+                new.update(lookup(zip_code))
+            except Exception as error:
+                message = f"Saved, but the ZIP lookup failed: {error}"
+        with lock:
+            changed = new.get("point", settings["point"]) != settings["point"]
+            settings.update(new)
+            CONFIG.write_text(json.dumps(settings))
+            if changed:
+                moved.set()
+        self.page(message)
 
 
 class Board:
@@ -101,28 +198,45 @@ def main():
             time.sleep(20)
         return
 
-    config = location()
-    letter, until = "E", None
+    if CONFIG.exists():
+        settings.update(json.loads(CONFIG.read_text()))
+    server = ThreadingHTTPServer(("", WEB_PORT), Web)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    print("Web page on port", WEB_PORT)
+
+    until = None
     next_alerts = next_conditions = 0
     while True:
-        if time.monotonic() >= next_alerts:
+        with lock:
+            if moved.is_set():  # forget everything about the old location
+                moved.clear()
+                until = None
+                next_alerts = next_conditions = 0
+                status.update(alert="E", temp=None, weather="not checked yet")
+            current = dict(settings)
+        if current["point"] and time.monotonic() >= next_alerts:
             next_alerts = time.monotonic() + 60
             try:
-                letter, until = tornado_alerts(config["point"])
-                print("Alert status:", {"C": "clear", "A": "WATCH", "W": "WARNING"}[letter])
+                status["alert"], until = tornado_alerts(current["point"])
             except Exception as error:
                 print("Alert check failed:", error)
                 # Keep an unexpired watch or warning; otherwise show the fault.
                 if not (until and until > datetime.now(timezone.utc)):
-                    letter = "E"
-        if time.monotonic() >= next_conditions:
+                    status["alert"] = "E"
+        if current["station"] and time.monotonic() >= next_conditions:
             next_conditions = time.monotonic() + 600
             try:
-                print("Weather:", conditions(config["station"]))
+                temp, text = conditions(current["station"])
+                shown = "?" if temp is None else f"{temp}F"
+                status.update(temp=temp, weather=f"{shown} {text}")
             except Exception as error:
                 print("Weather check failed:", error)
-        board.send(("Q" if bedtime() else "D") + letter)
-        time.sleep(5)
+                status.update(temp=None, weather="unavailable")
+        now = datetime.now(TIMEZONE)
+        day = lights_on(current["on"], current["off"], now.strftime("%H:%M"))
+        board.send(("D" if day else "Q") + status["alert"]
+                   + "P" + frame(current["idle"], now, status["temp"]))
+        time.sleep(1)
 
 
 if __name__ == "__main__":

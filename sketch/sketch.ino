@@ -28,9 +28,31 @@ void one(uint32_t color) {
   CircuitPlayground.strip.show();
 }
 
+// The idle display is "P" followed by one color digit for each pixel.
+const uint32_t COLORS[] = {OFF, GREEN, BLUE, 0xFF4000, 0x606060, PURPLE};
+uint8_t incoming[10], frame[10];
+uint8_t received = 10;  // 10 = not reading a frame
+bool hasFrame = false;
+
+void showFrame() {
+  for (uint8_t i = 0; i < 10; i++) CircuitPlayground.strip.setPixelColor(i, COLORS[frame[i]]);
+  CircuitPlayground.strip.show();
+}
+
 void readPi() {
   while (Serial.available()) {
     char c = Serial.read();
+    if (c == 'P') { received = 0; continue; }
+    if (c >= '0' && c <= '5') {
+      if (received < 10) {
+        incoming[received++] = c - '0';
+        if (received == 10) {
+          memcpy(frame, incoming, sizeof(frame));
+          hasFrame = true;
+        }
+      }
+      continue;
+    }
     if (c == 'Q' || c == 'D') { night = c == 'Q'; continue; }
     if (c != 'C' && c != 'A' && c != 'W' && c != 'E') continue;
     heard = millis();
@@ -103,7 +125,9 @@ void loop() {
   } else if (night) {
     fill(OFF);
   } else if (state == 'C') {
-    one(GREEN);
+    if (hasFrame) showFrame();
+    else one(GREEN);
+    delay(20);
   } else if (state == 'E') {
     one(PURPLE);
   } else {
