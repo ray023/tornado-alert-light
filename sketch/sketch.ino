@@ -74,6 +74,12 @@ void readPi() {
     char c = Serial.read();
     if (wantMode) { idleMode = c; wantMode = false; continue; }
     if (c == 'I') { wantMode = true; continue; }
+    if (c == 'F') {  // the Pi wants the room temperature, sent as "=72;"
+      Serial.print('=');
+      Serial.print((int)(CircuitPlayground.temperature() * 1.8 + 32.5));
+      Serial.print(';');
+      continue;
+    }
     if (c == 'K' || c == 'T') { calm = c == 'K'; continue; }
     if (c == 'M') { wakeDigits = 4; wakeRead = 0; continue; }
     if (wakeDigits) {

@@ -5,6 +5,7 @@ python3 weather.py --test   show watch, then warning, on the board
 """
 import html
 import json
+import re
 import sqlite3
 import struct
 import sys
@@ -256,7 +257,19 @@ setInterval(link, 5000);
 <li class="nav-item"><button type="button" class="nav-link" data-tab="idle">Idle</button></li>
 <li class="nav-item"><button type="button" class="nav-link" data-tab="fun">Fun</button></li>
 <li class="nav-item"><button type="button" class="nav-link px-1" data-tab="feedback">Feedback</button></li>
+<li class="nav-item"><button type="button" class="nav-link px-1" data-tab="room">Room</button></li>
 </ul>
+<style>.nav-tabs {{ font-size: .85rem }} .nav-tabs .nav-link {{ padding-left: 2px; padding-right: 2px }}</style>
+<section id="tab-room" hidden>
+<div class="card"><div class="card-body">
+<p class="form-text">Room temperature from the board's sensor (approximate), every 15 minutes,
+newest first (Central time). Reload to update.</p>
+<table class="table table-striped table-sm mb-0">
+<thead><tr><th>When</th><th>Temperature</th></tr></thead>
+<tbody>{room}</tbody>
+</table>
+</div></div>
+</section>
 <section id="tab-feedback" hidden>
 <div class="card"><div class="card-body">
 <p class="form-text">Button presses and waves, newest first (Central time). Reload to update.</p>
@@ -468,7 +481,7 @@ class Web(BaseHTTPRequestHandler):
         values["place"] = values["place"] or "Location: enter a ZIP code and save"
         body = PAGE.format(message=html.escape(message), alert=alert,
                            tunes=buttons(TUNES), effects=buttons(EFFECTS),
-                           feedback=feedback_rows(),
+                           feedback=feedback_rows(), room=room_rows(),
                            selected=IDLE_INFO.get(values["idle"], ("", ""))[1],
                            descriptions="".join(f"<dt>{name}</dt><dd>{text}</dd>"
                                                 for key, (name, text) in IDLE_INFO.items()
@@ -554,6 +567,7 @@ INPUTS = {"l": "Left button", "r": "Right button", "h": "Hand wave"}
 def query(sql, values=()):
     with closing(sqlite3.connect(DATABASE, timeout=5)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS feedback (at TEXT, what TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS room (at TEXT, temp INTEGER)")
         return db.execute(sql, values).fetchall()
 
 
@@ -582,6 +596,45 @@ def feedback_rows():
                    for at, what in rows) or '<tr><td colspan="2">Nothing yet.</td></tr>'
 
 
+ROOM_SECONDS = 15 * 60
+room_due = 0  # when to ask the board for the temperature
+unread = ""   # tail of the board's replies, in case a reading arrives in pieces
+
+
+def record_room(reply):
+    """Save a room temperature, which the board sends as "=72;"."""
+    global room_due, unread
+    unread += reply
+    for temp in re.findall(r"=(-?\d+);", unread):
+        try:
+            at = datetime.now(TIMEZONE).strftime("%Y-%m-%d %H:%M:%S")
+            query("INSERT INTO room VALUES (?, ?)", (at, int(temp)))
+            room_due = time.monotonic() + ROOM_SECONDS
+        except sqlite3.Error as error:  # never let this stop the alerts
+            print("Could not save temperature:", error)
+    start = unread.rfind("=")
+    unread = unread[start:][:8] if start > unread.rfind(";") else ""
+
+
+def room_request():
+    """ "F" when a reading is due. Asks again in a minute if none arrives."""
+    global room_due
+    if time.monotonic() < room_due:
+        return ""
+    room_due = time.monotonic() + 60
+    return "F"
+
+
+def room_rows():
+    """Table rows for the newest 500 readings."""
+    try:
+        rows = query("SELECT at, temp FROM room ORDER BY at DESC LIMIT 500")
+    except sqlite3.Error:
+        return '<tr><td colspan="2">Could not read the database.</td></tr>'
+    return "".join(f"<tr><td>{html.escape(at)}</td><td>{temp}&deg;F</td></tr>"
+                   for at, temp in rows) or '<tr><td colspan="2">Nothing yet.</td></tr>'
+
+
 class Board:
     port = None
 
@@ -596,6 +649,7 @@ class Board:
                 if "." in reply:
                     status["heard"] = time.monotonic()
                 record(reply)
+                record_room(reply)
         except (OSError, serial.SerialException) as error:
             print("Board not reachable:", error)
             self.port = None
@@ -665,7 +719,8 @@ def main():
         board.send(("D" if day else "Q") + fallback(current["on"], now) + board_letter()
                    + "I" + BOARD_MODES.get(current["idle"], "0")
                    + "P" + frame(current["idle"], now, status["temp"],
-                                 status["weather"], status.get("risk")) + take_sound())
+                                 status["weather"], status.get("risk")) + take_sound()
+                   + room_request())
         time.sleep(1)
 
 
