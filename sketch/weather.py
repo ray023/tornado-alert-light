@@ -48,6 +48,38 @@ def lookup(zip_code):
             "point": point, "station": station["features"][0]["id"]}
 
 
+OUTLOOK = "https://www.spc.noaa.gov/products/outlook/day1otlk_torn.lyr.geojson"
+NORMAL_SECONDS, FAST_SECONDS = 60, 30  # NWS advises no faster than every 30
+
+
+def inside(lon, lat, rings):
+    """Ray casting over a polygon's rings, so that holes count as outside."""
+    hit = False
+    for ring in rings:
+        for (x1, y1), (x2, y2) in zip(ring, ring[1:]):
+            if (y1 > lat) != (y2 > lat) and lon < x1 + (lat - y1) * (x2 - x1) / (y2 - y1):
+                hit = not hit
+    return hit
+
+
+def tornado_risk(point):
+    """Today's SPC tornado probability here, in percent (0 if below 2)."""
+    lat, lon = map(float, point.split(","))
+    risk = 0
+    for feature in get(OUTLOOK)["features"]:
+        shape = feature.get("geometry") or {}
+        try:
+            percent = round(float(feature["properties"]["LABEL"]) * 100)
+        except (KeyError, ValueError):
+            continue  # hatched areas and "no risk" entries
+        polygons = shape.get("coordinates", [])
+        if shape.get("type") == "Polygon":
+            polygons = [polygons]
+        if any(inside(lon, lat, rings) for rings in polygons):
+            risk = max(risk, percent)
+    return risk
+
+
 def tornado_alerts(point):
     """Return (letter, expiry time) for the alerts at this point."""
     letter, until = "C", None
@@ -219,6 +251,12 @@ class Web(BaseHTTPRequestHandler):
             alert = {"C": "clear", "A": "TORNADO WATCH", "W": "TORNADO WARNING",
                      "E": "unknown"}[status["alert"]]
             weather = status["weather"]
+            risk = status.get("risk")
+            outlook = ("not available" if risk is None else
+                       f"{risk}%" if risk else "below 2%")
+            fast = bool(risk) or status["alert"] != "C"
+            outlook += f" (checking alerts every {FAST_SECONDS if fast else NORMAL_SECONDS} s)"
+            weather_line = f"{weather} · Tornado outlook today: {outlook}"
             values["color"] = {"C": "success", "A": "warning", "W": "danger",
                                "E": "secondary"}[status["alert"]]
         values["options"] = "".join(
@@ -230,7 +268,7 @@ class Web(BaseHTTPRequestHandler):
         values["place"] = values["place"] or "Location: enter a ZIP code and save"
         body = PAGE.format(message=html.escape(message), alert=alert,
                            tunes=buttons(TUNES), effects=buttons(EFFECTS),
-                           weather=html.escape(weather),
+                           weather=html.escape(weather_line),
                            time=datetime.now(TIMEZONE).strftime("%H:%M"), **values).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -327,17 +365,28 @@ def main():
     print("Web page on port", WEB_PORT)
 
     until = None
-    next_alerts = next_conditions = 0
+    next_alerts = next_conditions = next_risk = 0
     while True:
         with lock:
             if moved.is_set():  # forget everything about the old location
                 moved.clear()
                 until = None
-                next_alerts = next_conditions = 0
-                status.update(alert="E", temp=None, weather="not checked yet")
+                next_alerts = next_conditions = next_risk = 0
+                status.update(alert="E", temp=None, weather="not checked yet", risk=None)
             current = dict(settings)
+        if current["point"] and time.monotonic() >= next_risk:
+            next_risk = time.monotonic() + 1800
+            try:
+                status["risk"] = tornado_risk(current["point"])
+            except Exception as error:
+                print("Outlook check failed:", error)
+                next_risk = time.monotonic() + 300  # keep the last value meanwhile
+        fast = bool(status.get("risk")) or status["alert"] != "C"
+        interval = FAST_SECONDS if fast else NORMAL_SECONDS
+        # Never wait longer than the current interval, even if just sped up.
+        next_alerts = min(next_alerts, time.monotonic() + interval)
         if current["point"] and time.monotonic() >= next_alerts:
-            next_alerts = time.monotonic() + 60
+            next_alerts = time.monotonic() + interval
             try:
                 status["alert"], until = tornado_alerts(current["point"])
             except Exception as error:
