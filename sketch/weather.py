@@ -27,7 +27,14 @@ TIMEZONE = ZoneInfo("America/Chicago")
 # key: (name, description)
 IDLE_INFO = {
     "status": ("Green light", "One green light means all clear."),
-    "clock": ("Binary clock", "Blue lights are the hour (8 4 2 1), green are the minute (32 16 8 4 2 1)."),
+    "clock": ("Binary clock",
+              "Add up the numbers of the lights that are on. Blue is the hour, green is the minutes. "
+              "Hold the board with the USB port at the top.<br><br>"
+              "<b>Left side, top to bottom:</b> hour 8, 4, 2, 1, then minute 32.<br>"
+              "<b>Right side, bottom to top:</b> minute 16, 8, 4, 2, 1.<br><br>"
+              "<b>Example, 7:25:</b> the 2nd, 3rd and 4th lights on the left are blue (4+2+1 = 7). "
+              "On the right, the bottom two and the top one are green (16+8+1 = 25).<br><br>"
+              "12-hour clock. A light that is off counts as zero."),
     "temp": ("Outside temperature", "In F: count orange for tens, then white for ones. Blue means below zero."),
     "off": ("Off", "No lights."),
     "night": ("Night light", "A dim warm glow."),
