@@ -64,7 +64,8 @@ BOARD_MODES = {"rainbow": "1", "breathe": "2", "comet": "3", "twinkle": "4",
 
 # Equal on and off times mean the lights are always on.
 settings = {"zip": "", "place": "", "point": "", "station": "",
-            "on": "07:00", "off": "21:30", "idle": "status"}
+            "on": "07:00", "off": "21:30", "idle": "status",
+            "adjust": "-7"}  # degrees F added to the board's temperature
 status = {"alert": "E", "temp": None, "weather": "not checked yet"}
 lock = threading.Lock()
 moved = threading.Event()  # set when the ZIP code changes
@@ -291,6 +292,9 @@ newest first (Central time). Reload to update.</p>
 Tornado watches and warnings still show.</div>
 <div class="col-12"><label class="form-label" for="zip">Alert ZIP code</label>
 <input class="form-control" id="zip" name="zip" value="{zip}" pattern="[0-9]{{5}}" inputmode="numeric"></div>
+<div class="col-12"><label class="form-label" for="adjust">Room temperature adjustment (&deg;F)</label>
+<input class="form-control" type="number" id="adjust" name="adjust" value="{adjust}" min="-30" max="30" required>
+<div class="form-text">Added to the board's reading. If it shows 76 and your thermostat shows 69, use -7.</div></div>
 <div class="col-6"><button type="reset" class="btn btn-outline-secondary w-100">Cancel</button></div>
 <div class="col-6"><button class="btn btn-primary w-100">Save</button></div>
 </div></div></form>
@@ -544,6 +548,11 @@ class Web(BaseHTTPRequestHandler):
                 new[key] = datetime.strptime(form.get(key, ""), "%H:%M").strftime("%H:%M")
             except ValueError:
                 message = "Saved, except an invalid time."
+        if "adjust" in form:
+            try:
+                new["adjust"] = str(max(-30, min(30, int(form["adjust"]))))
+            except ValueError:
+                message = "Saved, except an invalid temperature adjustment."
         if form.get("idle") in IDLE_MODES:
             new["idle"] = form["idle"]
         zip_code = form.get("zip", "").strip()
@@ -718,7 +727,8 @@ def main():
                 status.update(temp=None, weather="unavailable")
         now = datetime.now(TIMEZONE)
         day = lights_on(current["on"], current["off"], now.strftime("%H:%M"))
-        board.send(("D" if day else "Q") + fallback(current["on"], now) + board_letter()
+        board.send(f"O{int(current['adjust']) + 50:02d}"
+                   + ("D" if day else "Q") + fallback(current["on"], now) + board_letter()
                    + "I" + BOARD_MODES.get(current["idle"], "0")
                    + "P" + frame(current["idle"], now, status["temp"],
                                  status["weather"], status.get("risk")) + take_sound()

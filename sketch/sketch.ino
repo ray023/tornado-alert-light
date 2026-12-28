@@ -40,6 +40,13 @@ uint16_t wakeMinutes = 0;   // "M" + 4 digits: minutes until the lights come on
 uint16_t wakeRead = 0;
 uint8_t wakeDigits = 0;
 uint32_t wakeSet = 0;
+int8_t tempAdjust = 0;      // "O" + 2 digits: degrees F to add, plus 50
+uint8_t adjustDigits = 0;
+uint8_t adjustRead = 0;
+
+int roomF() {
+  return (int)(CircuitPlayground.temperature() * 1.8 + 32.5) + tempAdjust;
+}
 uint8_t incoming[10], frame[10];
 uint8_t received = 10;  // 10 = not reading a frame
 bool hasFrame = false;
@@ -76,8 +83,14 @@ void readPi() {
     if (c == 'I') { wantMode = true; continue; }
     if (c == 'F') {  // the Pi wants the room temperature, sent as "=72;"
       Serial.print('=');
-      Serial.print((int)(CircuitPlayground.temperature() * 1.8 + 32.5));
+      Serial.print(roomF());
       Serial.print(';');
+      continue;
+    }
+    if (c == 'O') { adjustDigits = 2; adjustRead = 0; continue; }
+    if (adjustDigits) {
+      adjustRead = adjustRead * 10 + (c - '0');
+      if (--adjustDigits == 0) tempAdjust = adjustRead - 50;
       continue;
     }
     if (c == 'K' || c == 'T') { calm = c == 'K'; continue; }
@@ -280,7 +293,7 @@ void animate() {
     if (x * x + y * y > 2) CircuitPlayground.strip.setPixelColor(low, COLORS[9]);
     else for (uint8_t i = 0; i < 10; i++) CircuitPlayground.strip.setPixelColor(i, 0x101010);
   } else if (idleMode == '8') {  // board temperature: orange tens, then white ones
-    int f = constrain((int)(CircuitPlayground.temperature() * 1.8 + 32.5), 0, 109);
+    int f = constrain(roomF(), 0, 109);
     uint8_t part = (t / 1000) % 5;
     uint8_t count = part == 4 ? 0 : part < 2 ? f / 10 : f % 10;
     for (uint8_t i = 0; i < 10; i++)
