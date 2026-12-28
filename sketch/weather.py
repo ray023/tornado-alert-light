@@ -115,6 +115,22 @@ def tornado_risk(point):
     return risk
 
 
+RISK_HOLD_SECONDS = 12 * 3600  # an evening forecast still counts overnight
+risky_until = 0
+
+
+def fallback(on, now):
+    """What the board needs if the Pi goes silent: "K" or "T", then "M" and
+    the minutes until the lights come on."""
+    global risky_until
+    if status.get("risk") or status["alert"] in ("A", "W"):
+        risky_until = time.monotonic() + RISK_HOLD_SECONDS
+    calm = status.get("risk") == 0 and time.monotonic() >= risky_until
+    hour, minute = map(int, on.split(":"))
+    wait = (hour * 60 + minute - now.hour * 60 - now.minute) % 1440
+    return f"{'K' if calm else 'T'}M{wait:04d}"
+
+
 def tornado_alerts(point):
     """Return (letter, expiry time) for the alerts at this point."""
     letter, until = "C", None
@@ -567,7 +583,7 @@ def main():
                 status.update(temp=None, weather="unavailable")
         now = datetime.now(TIMEZONE)
         day = lights_on(current["on"], current["off"], now.strftime("%H:%M"))
-        board.send(("D" if day else "Q") + board_letter()
+        board.send(("D" if day else "Q") + fallback(current["on"], now) + board_letter()
                    + "I" + BOARD_MODES.get(current["idle"], "0")
                    + "P" + frame(current["idle"], now, status["temp"],
                                  status["weather"], status.get("risk")) + take_sound())

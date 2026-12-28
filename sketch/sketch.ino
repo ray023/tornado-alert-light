@@ -34,6 +34,12 @@ const uint32_t COLORS[] = {OFF, GREEN, BLUE, 0xFF4000, 0x606060, PURPLE,
                            RED, 0xFFC000, 0x803000, 0x00FFFF};
 char idleMode = '0';
 bool wantMode = false;
+// Sent by the Pi so the board can decide what to do if the Pi goes silent.
+bool calm = false;          // "K" no tornado expected, "T" possible
+uint16_t wakeMinutes = 0;   // "M" + 4 digits: minutes until the lights come on
+uint16_t wakeRead = 0;
+uint8_t wakeDigits = 0;
+uint32_t wakeSet = 0;
 uint8_t incoming[10], frame[10];
 uint8_t received = 10;  // 10 = not reading a frame
 bool hasFrame = false;
@@ -50,6 +56,13 @@ void readPi() {
     char c = Serial.read();
     if (wantMode) { idleMode = c; wantMode = false; continue; }
     if (c == 'I') { wantMode = true; continue; }
+    if (c == 'K' || c == 'T') { calm = c == 'K'; continue; }
+    if (c == 'M') { wakeDigits = 4; wakeRead = 0; continue; }
+    if (wakeDigits) {
+      wakeRead = wakeRead * 10 + (c - '0');
+      if (--wakeDigits == 0) { wakeMinutes = wakeRead; wakeSet = millis(); }
+      continue;
+    }
     if (c == 'P') { received = 0; continue; }
     if (c >= '0' && c <= '9') {
       if (received < 10) {
@@ -284,6 +297,8 @@ void loop() {
   // Has the Pi checked in? Also true if it never has since power-up.
   // A warning stays on even if the Pi goes quiet.
   if (state != 'W' && millis() - heard > LINK_TIMEOUT_MS) state = 'E';
+  // The board keeps count, so morning arrives even if the Pi stays silent.
+  if (night && millis() - wakeSet >= wakeMinutes * 60000UL) night = false;
 
   if (state == 'W') {
     if (CircuitPlayground.leftButton() || CircuitPlayground.rightButton()) muted = true;
@@ -297,7 +312,8 @@ void loop() {
   if (state == 'A') {
     fill(night && millis() % 2000 >= 200 ? OFF : YELLOW);  // blink at bedtime
   } else if (state == 'E') {
-    fill(millis() % 1000 < 500 ? PURPLE : OFF);  // blinks even at bedtime
+    // Dark on a calm night; blinks by day, or if a tornado was possible.
+    fill(!(night && calm) && millis() % 1000 < 500 ? PURPLE : OFF);
   } else if (night) {
     fill(OFF);
   } else if (state == 'C') {
