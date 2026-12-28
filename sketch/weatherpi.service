@@ -5,7 +5,7 @@ After=network-online.target
 
 [Service]
 User=admin
-ExecStart=/usr/bin/python3 -u /home/admin/circuit-playground/sketch/weather.py
+ExecStart=/usr/bin/python3 -u /home/admin/tornado-alert-light/sketch/weather.py
 Restart=always
 RestartSec=10
 

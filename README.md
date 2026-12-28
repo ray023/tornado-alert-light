@@ -31,10 +31,10 @@ A Raspberry Pi watches National Weather Service tornado alerts and drives an Ada
    arduino-cli core install arduino:avr adafruit:avr --additional-urls $URL
    arduino-cli lib install "Adafruit Circuit Playground"
    ```
-3. Get this repository into `/home/admin/circuit-playground`. It is private, so the Pi needs a deploy key or another GitHub login.
+3. Get this repository into `/home/admin/tornado-alert-light`. It is private, so the Pi needs a deploy key or another GitHub login.
 4. Upload the board program:
    ```
-   cd ~/circuit-playground
+   cd ~/tornado-alert-light
    arduino-cli compile --upload -p /dev/ttyACM0 --fqbn adafruit:avr:circuitplay32u4cat sketch
    ```
 5. Install the service:
