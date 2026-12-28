@@ -9,12 +9,15 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import serial  # sudo apt install python3-serial
 
 PORT = "/dev/ttyACM0"
 CONFIG = Path.home() / ".weatherpi.json"  # outside the repo, never committed
 NWS = "https://api.weather.gov"
+TIMEZONE = ZoneInfo("America/Chicago")
+BEDTIME, WAKE = (21, 30), (7, 0)  # hour, minute
 
 
 def get(url):
@@ -46,14 +49,13 @@ def location():
 
 
 def tornado_alerts(point):
-    """Return (letter, expiry time, warning ids) for the alerts at this point."""
-    letter, until, warnings = "C", None, set()
+    """Return (letter, expiry time) for the alerts at this point."""
+    letter, until = "C", None
     for feature in get(f"{NWS}/alerts/active?point={point}")["features"]:
         alert = feature["properties"]
         if alert["status"] != "Actual" or alert["messageType"] == "Cancel":
             continue
         if alert["event"] == "Tornado Warning":
-            warnings.add(alert["id"])
             letter = "W"
         elif alert["event"] == "Tornado Watch" and letter != "W":
             letter = "A"
@@ -61,7 +63,12 @@ def tornado_alerts(point):
             continue
         end = datetime.fromisoformat(alert["ends"] or alert["expires"])
         until = max(until, end) if until else end
-    return letter, until, warnings
+    return letter, until
+
+
+def bedtime():
+    now = datetime.now(TIMEZONE)
+    return not WAKE <= (now.hour, now.minute) < BEDTIME
 
 
 def conditions(station):
@@ -91,20 +98,17 @@ def main():
         for letter, name in (("A", "watch"), ("W", "warning"), ("C", "clear")):
             print("Testing", name)
             board.send(letter)
-            time.sleep(8)
+            time.sleep(20)
         return
 
     config = location()
-    letter, until, seen = "E", None, set()
+    letter, until = "E", None
     next_alerts = next_conditions = 0
     while True:
         if time.monotonic() >= next_alerts:
             next_alerts = time.monotonic() + 60
             try:
-                letter, until, warnings = tornado_alerts(config["point"])
-                if warnings - seen:
-                    board.send("N")
-                seen = warnings
+                letter, until = tornado_alerts(config["point"])
                 print("Alert status:", {"C": "clear", "A": "WATCH", "W": "WARNING"}[letter])
             except Exception as error:
                 print("Alert check failed:", error)
@@ -117,7 +121,7 @@ def main():
                 print("Weather:", conditions(config["station"]))
             except Exception as error:
                 print("Weather check failed:", error)
-        board.send(letter)
+        board.send(("Q" if bedtime() else "D") + letter)
         time.sleep(5)
 
 
