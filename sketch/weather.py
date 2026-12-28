@@ -103,25 +103,44 @@ def frame(idle, now, temp):
 
 
 PAGE = """<!doctype html>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<html lang="en" data-bs-theme="dark">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>weatherpi</title>
-<style>body{{font:18px sans-serif;max-width:28em;margin:1em auto;padding:0 1em}}
-input,select,button{{font:inherit}}</style>
-<h1>weatherpi</h1>
-<p><b>{message}</b></p>
-<p>{place}<br>Alert: {alert}<br>Weather: {weather}<br>Time: {time}</p>
-<form method="post" action="/">
-<p>Lights on at <input type="time" name="on" value="{on}" required></p>
-<p>Lights off at <input type="time" name="off" value="{off}" required><br>
-<small>Central time. Same time for both = always on.
-Tornado watches and warnings still show.</small></p>
-<p>Alert ZIP code <input name="zip" value="{zip}" pattern="[0-9]{{5}}" size="6"></p>
-<p>When idle <select name="idle">{options}</select></p>
-<button>Save</button>
-</form>
-<p><small>Clock: blue lights are the hour (8 4 2 1), green are the minute (32 16 8 4 2 1).<br>
-Temperature (F): count the orange lights for tens, then the white lights for ones.
-Blue lights mean below zero.</small></p>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+ integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+<body>
+<nav class="navbar bg-body-tertiary mb-4"><div class="container" style="max-width:34rem">
+<span class="navbar-brand">&#127786;&#65039; weatherpi</span><span class="navbar-text">{time}</span>
+</div></nav>
+<main class="container pb-4" style="max-width:34rem">
+<p class="text-info" role="status">{message}</p>
+<div class="alert alert-{color} text-center">
+<div class="small">{place}</div>
+<div class="fs-3 fw-bold">Alert: {alert}</div>
+<div>{weather}</div>
+</div>
+<form method="post" action="/" class="card"><div class="card-body">
+<h2 class="card-title h5 mb-3">Settings</h2>
+<div class="row g-3">
+<div class="col-6"><label class="form-label" for="on">Lights on at</label>
+<input class="form-control" type="time" id="on" name="on" value="{on}" required></div>
+<div class="col-6"><label class="form-label" for="off">Lights off at</label>
+<input class="form-control" type="time" id="off" name="off" value="{off}" required></div>
+<div class="col-12 form-text mt-1">Central time. Same time for both = always on.
+Tornado watches and warnings still show.</div>
+<div class="col-sm-6"><label class="form-label" for="zip">Alert ZIP code</label>
+<input class="form-control" id="zip" name="zip" value="{zip}" pattern="[0-9]{{5}}" inputmode="numeric"></div>
+<div class="col-sm-6"><label class="form-label" for="idle">When idle</label>
+<select class="form-select" id="idle" name="idle">{options}</select></div>
+<div class="col-12"><button class="btn btn-primary w-100">Save</button></div>
+</div></div></form>
+<div class="card mt-3"><div class="card-body small text-body-secondary">
+<p class="mb-2"><b>Clock:</b> blue lights are the hour (8 4 2 1), green are the minute (32 16 8 4 2 1).</p>
+<p class="mb-0"><b>Temperature (F):</b> count the orange lights for tens, then the white lights for ones.
+Blue lights mean below zero.</p>
+</div></div>
+</main>
+</body></html>
 """
 
 
@@ -132,6 +151,8 @@ class Web(BaseHTTPRequestHandler):
             alert = {"C": "clear", "A": "TORNADO WATCH", "W": "TORNADO WARNING",
                      "E": "unknown"}[status["alert"]]
             weather = status["weather"]
+            values["color"] = {"C": "success", "A": "warning", "W": "danger",
+                               "E": "secondary"}[status["alert"]]
         values["options"] = "".join(
             f'<option value="{key}"{" selected" if key == values["idle"] else ""}>{name}</option>'
             for key, name in IDLE_MODES.items())
