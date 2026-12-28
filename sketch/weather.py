@@ -294,6 +294,34 @@ A real watch or warning overrides it.</p>
 <button class="btn btn-outline-warning" name="test" value="A">Watch</button>
 <button class="btn btn-outline-danger" name="test" value="W">Warning</button>
 </div></div></form>
+<details class="card mt-3"><summary class="card-header">How This Works</summary>
+<div class="card-body small">
+<h3 class="h6">Checking for tornadoes</h3>
+<ul>
+<li>The Pi asks the National Weather Service about your ZIP code's central point every 60 seconds.</li>
+<li>It checks every 30 seconds if today's tornado outlook is 2% or more, a watch or warning is active,
+or checks are failing. The outlook is updated every 30 minutes.</li>
+</ul>
+<h3 class="h6">What the board does</h3>
+<ul>
+<li><b>Watch</b> (tornadoes possible): solid yellow and three beeps. At bedtime the yellow blinks.</li>
+<li><b>Warning</b> (take shelter now): flashing red and a siren, day or night.</li>
+<li><b>Mute:</b> press a button or wave over the board (waving needs some light). The siren stays off
+until the alert is clear; the red keeps flashing. Muting a watch does not mute a warning.</li>
+<li><b>Bedtime</b> (set on the Settings tab): idle lights are off.</li>
+<li>A real watch or warning overrides tests and tunes.</li>
+</ul>
+<h3 class="h6">When something is wrong</h3>
+<ul>
+<li><b>All lights blink purple</b> if the Pi is silent for 90 seconds, or alert checks fail for 5 minutes.</li>
+<li>At bedtime it stays dark instead, if no tornado risk, watch or warning was seen in the last 12 hours.
+It starts blinking at lights-on time if the problem remains.</li>
+<li>A warning already showing stays on if the Pi goes silent.</li>
+<li><b>A completely dark board in the daytime may mean the Pi has lost power</b>, unless the idle
+option is Off.</li>
+</ul>
+<p class="mb-0"><b>This is a backup, not your only warning.</b> Keep phone emergency alerts on.</p>
+</div></details>
 </section>
 <section id="tab-fun" hidden>
 <form method="post" action="/sound" class="card"><div class="card-body">
