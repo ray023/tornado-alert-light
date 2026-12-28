@@ -167,7 +167,14 @@ setInterval(link, 5000);
 <div class="fs-3 fw-bold">Alert: {alert}</div>
 <div>{weather}</div>
 </div>
-<form method="post" action="/" class="card"><div class="card-body">
+<ul class="nav nav-tabs nav-fill mb-3">
+<li class="nav-item"><button type="button" class="nav-link" data-tab="test">Test</button></li>
+<li class="nav-item"><button type="button" class="nav-link" data-tab="settings">Settings</button></li>
+<li class="nav-item"><button type="button" class="nav-link" data-tab="idle">Idle</button></li>
+<li class="nav-item"><button type="button" class="nav-link" data-tab="fun">Fun</button></li>
+</ul>
+<section id="tab-settings" hidden>
+<form id="settings" method="post" action="/" class="card"><div class="card-body">
 <h2 class="card-title h5 mb-3">Settings</h2>
 <div class="row g-3">
 <div class="col-6"><label class="form-label" for="on">Lights on at</label>
@@ -176,14 +183,28 @@ setInterval(link, 5000);
 <input class="form-control" type="time" id="off" name="off" value="{off}" required></div>
 <div class="col-12 form-text mt-1">Central time. Same time for both = always on.
 Tornado watches and warnings still show.</div>
-<div class="col-sm-6"><label class="form-label" for="zip">Alert ZIP code</label>
+<div class="col-12"><label class="form-label" for="zip">Alert ZIP code</label>
 <input class="form-control" id="zip" name="zip" value="{zip}" pattern="[0-9]{{5}}" inputmode="numeric"></div>
-<div class="col-sm-6"><label class="form-label" for="idle">When idle</label>
-<select class="form-select" id="idle" name="idle">{options}</select></div>
 <div class="col-6"><button type="reset" class="btn btn-outline-secondary w-100">Cancel</button></div>
 <div class="col-6"><button class="btn btn-primary w-100">Save</button></div>
 </div></div></form>
-<form method="post" action="/test" class="card mt-3"><div class="card-body">
+</section>
+<section id="tab-idle" hidden>
+<div class="card"><div class="card-body">
+<h2 class="card-title h5">When idle</h2>
+<select class="form-select mb-3" id="idle" name="idle" form="settings" aria-label="When idle">{options}</select>
+<div class="row g-3 mb-3">
+<div class="col-6"><button type="reset" form="settings" class="btn btn-outline-secondary w-100">Cancel</button></div>
+<div class="col-6"><button form="settings" class="btn btn-primary w-100">Save</button></div>
+</div>
+<div class="small text-body-secondary">
+<p class="mb-2"><b>Clock:</b> blue lights are the hour (8 4 2 1), green are the minute (32 16 8 4 2 1).</p>
+<p class="mb-0"><b>Temperature (F):</b> count the orange lights for tens, then the white lights for ones.
+Blue lights mean below zero.</p>
+</div></div></div>
+</section>
+<section id="tab-test" hidden>
+<form method="post" action="/test" class="card"><div class="card-body">
 <h2 class="card-title h5">Test the board</h2>
 <p class="form-text">Each test lasts 30 seconds and makes real sounds.
 A real watch or warning overrides it.</p>
@@ -192,16 +213,27 @@ A real watch or warning overrides it.</p>
 <button class="btn btn-outline-warning" name="test" value="A">Watch</button>
 <button class="btn btn-outline-danger" name="test" value="W">Warning</button>
 </div></div></form>
-<form method="post" action="/sound" class="card mt-3"><div class="card-body">
+</section>
+<section id="tab-fun" hidden>
+<form method="post" action="/sound" class="card"><div class="card-body">
 <h2 class="card-title h5">Just for fun</h2>
 <h3 class="h6">Tunes</h3><div class="d-flex flex-wrap gap-2 mb-3">{tunes}</div>
 <h3 class="h6">Game effects</h3><div class="d-flex flex-wrap gap-2">{effects}</div>
 </div></form>
-<div class="card mt-3"><div class="card-body small text-body-secondary">
-<p class="mb-2"><b>Clock:</b> blue lights are the hour (8 4 2 1), green are the minute (32 16 8 4 2 1).</p>
-<p class="mb-0"><b>Temperature (F):</b> count the orange lights for tens, then the white lights for ones.
-Blue lights mean below zero.</p>
-</div></div>
+</section>
+<script>
+function show(name) {{
+  for (const b of document.querySelectorAll("[data-tab]")) {{
+    const on = b.dataset.tab === name;
+    b.classList.toggle("active", on);
+    document.getElementById("tab-" + b.dataset.tab).hidden = !on;
+  }}
+  sessionStorage.setItem("tab", name);
+}}
+for (const b of document.querySelectorAll("[data-tab]")) b.onclick = () => show(b.dataset.tab);
+document.addEventListener("invalid", () => show("settings"), true);
+show(sessionStorage.getItem("tab") || "test");
+</script>
 </main>
 </body></html>
 """
