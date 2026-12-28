@@ -5,10 +5,12 @@ python3 weather.py --test   show watch, then warning, on the board
 """
 import html
 import json
+import struct
 import sys
 import threading
 import time
 import urllib.request
+import zlib
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -138,6 +140,8 @@ PAGE = """<!doctype html>
 <html lang="en" data-bs-theme="dark">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>weatherpi</title>
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="weatherpi">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
  integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
 <body>
@@ -276,6 +280,35 @@ def linked():
     return time.monotonic() - status.get("heard", float("-inf")) < 10
 
 
+def icon(size=180):
+    """The home screen icon, a white tornado on blue, built as a PNG."""
+    # Funnel bands as (center x, top y, width), drawn as rounded bars.
+    bands = ((90, 32, 132), (98, 55, 108), (88, 78, 84), (80, 101, 62),
+             (90, 124, 40), (100, 147, 20))
+    rows = bytearray()
+    for y in range(size):
+        rows.append(0)  # PNG filter type for this row: none
+        for x in range(size):
+            color = (20, 52 + y // 3, 110 + y // 2)
+            for cx, top, width in bands:
+                nearest = max(cx - width / 2 + 8, min(x, cx + width / 2 - 8))
+                if (x - nearest) ** 2 + (y - top - 8) ** 2 <= 64:
+                    color = (255, 255, 255)
+            rows.extend(color)
+
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data)))
+
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes(rows)))
+            + chunk(b"IEND", b""))
+
+
+ICON = icon()
+
+
 class Web(BaseHTTPRequestHandler):
     def page(self, message=""):
         with lock:
@@ -309,6 +342,13 @@ class Web(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path.startswith("/apple-touch-icon"):
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(ICON)))
+            self.end_headers()
+            self.wfile.write(ICON)
+            return
         if self.path != "/link":
             return self.page()
         body = json.dumps(linked()).encode()
