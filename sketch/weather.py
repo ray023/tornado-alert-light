@@ -151,6 +151,15 @@ Tornado watches and warnings still show.</div>
 <div class="col-6"><button type="reset" class="btn btn-outline-secondary w-100">Cancel</button></div>
 <div class="col-6"><button class="btn btn-primary w-100">Save</button></div>
 </div></div></form>
+<form method="post" action="/test" class="card mt-3"><div class="card-body">
+<h2 class="card-title h5">Test the board</h2>
+<p class="form-text">Each test lasts 30 seconds and makes real sounds.
+A real watch or warning overrides it.</p>
+<div class="btn-group w-100">
+<button class="btn btn-outline-success" name="test" value="C">Clear</button>
+<button class="btn btn-outline-warning" name="test" value="A">Watch</button>
+<button class="btn btn-outline-danger" name="test" value="W">Warning</button>
+</div></div></form>
 <div class="card mt-3"><div class="card-body small text-body-secondary">
 <p class="mb-2"><b>Clock:</b> blue lights are the hour (8 4 2 1), green are the minute (32 16 8 4 2 1).</p>
 <p class="mb-0"><b>Temperature (F):</b> count the orange lights for tens, then the white lights for ones.
@@ -159,6 +168,23 @@ Blue lights mean below zero.</p>
 </main>
 </body></html>
 """
+
+
+TESTS = {"C": "Clear", "A": "Watch", "W": "Warning"}
+TEST_SECONDS = 30
+test = {"letter": "", "until": 0, "restart": False}
+
+
+def board_letter():
+    """What the board should show. A real watch or warning always ends a test."""
+    with lock:
+        real = status["alert"]
+        if test["letter"] and (real in ("A", "W") or time.monotonic() > test["until"]):
+            test.update(letter="", restart=True)
+        # A clear first resets the board, so no mute carries over into what follows.
+        prefix = "C" if test["restart"] else ""
+        test["restart"] = False
+        return prefix + (test["letter"] or real)
 
 
 def linked():
@@ -178,6 +204,9 @@ class Web(BaseHTTPRequestHandler):
         values["options"] = "".join(
             f'<option value="{key}"{" selected" if key == values["idle"] else ""}>{name}</option>'
             for key, name in IDLE_MODES.items())
+        if not message and test["letter"]:
+            message = (f"Testing {TESTS[test['letter']]}. It ends by itself "
+                       f"within {TEST_SECONDS} seconds.")
         values["place"] = values["place"] or "Location: enter a ZIP code and save"
         body = PAGE.format(message=html.escape(message), alert=alert,
                            weather=html.escape(weather),
@@ -201,6 +230,16 @@ class Web(BaseHTTPRequestHandler):
     def do_POST(self):
         length = min(int(self.headers.get("Content-Length", 0)), 1000)
         form = {k: v[0] for k, v in parse_qs(self.rfile.read(length).decode()).items()}
+        if self.path == "/test":
+            letter = form.get("test")
+            with lock:
+                if letter in TESTS and status["alert"] not in ("A", "W"):
+                    test.update(letter=letter, restart=True,
+                                until=time.monotonic() + TEST_SECONDS)
+            self.send_response(303)  # so that refreshing does not repeat the test
+            self.send_header("Location", "/")
+            self.end_headers()
+            return
         new, message = {}, "Saved."
         for key in ("on", "off"):
             try:
@@ -286,7 +325,7 @@ def main():
                 status.update(temp=None, weather="unavailable")
         now = datetime.now(TIMEZONE)
         day = lights_on(current["on"], current["off"], now.strftime("%H:%M"))
-        board.send(("D" if day else "Q") + status["alert"]
+        board.send(("D" if day else "Q") + board_letter()
                    + "P" + frame(current["idle"], now, status["temp"]))
         time.sleep(1)
 
