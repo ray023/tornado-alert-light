@@ -8,9 +8,11 @@ import json
 import re
 import sqlite3
 import struct
+import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.request
 import zlib
 from contextlib import closing
@@ -274,7 +276,17 @@ setInterval(link, 5000);
 <li class="nav-item"><button type="button" class="nav-link" data-tab="fun">Fun</button></li>
 <li class="nav-item"><button type="button" class="nav-link px-1" data-tab="feedback">Feedback</button></li>
 <li class="nav-item"><button type="button" class="nav-link px-1" data-tab="room">Room</button></li>
+<li class="nav-item"><button type="button" class="nav-link" data-tab="log">Log</button></li>
 </ul>
+<section id="tab-log" hidden>
+<div class="card"><div class="card-body">
+<p class="form-text">Restarts and problems, newest first (Central time). Reload to update.</p>
+<table class="table table-striped table-sm small mb-0">
+<thead><tr><th>When</th><th>What happened</th></tr></thead>
+<tbody>{events}</tbody>
+</table>
+</div></div>
+</section>
 <style>.nav-tabs {{ font-size: .85rem }} .nav-tabs .nav-link {{ padding-left: 2px; padding-right: 2px }}</style>
 <section id="tab-room" hidden>
 <div class="card"><div class="card-body">
@@ -516,7 +528,7 @@ class Web(BaseHTTPRequestHandler):
         values["place"] = values["place"] or "Location: enter a ZIP code and save"
         body = PAGE.format(message=html.escape(message), alert=alert,
                            tunes=buttons(TUNES), effects=buttons(EFFECTS),
-                           feedback=feedback_rows(), room=room_rows(),
+                           feedback=feedback_rows(), room=room_rows(), events=event_rows(),
                            selected=IDLE_INFO.get(values["idle"], ("", ""))[1],
                            descriptions="".join(f"<dt>{name}</dt><dd>{text}</dd>"
                                                 for key, (name, text) in IDLE_INFO.items()
@@ -625,6 +637,7 @@ def query(sql, values=()):
     with closing(sqlite3.connect(DATABASE, timeout=5)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS feedback (at TEXT, what TEXT)")
         db.execute("CREATE TABLE IF NOT EXISTS room (at TEXT, temp INTEGER)")
+        db.execute("CREATE TABLE IF NOT EXISTS events (at TEXT, what TEXT)")
         return db.execute(sql, values).fetchall()
 
 
@@ -696,6 +709,89 @@ def room_rows():
                    for at, temp in rows) or '<tr><td colspan="2">Nothing yet.</td></tr>'
 
 
+# Troubleshooting log, kept across restarts and power cuts.
+ALIVE = Path.home() / ".weatherpi.alive"  # time the main loop last ran
+diag = {"tick": None, "started": 0, "next": 0, "linked": None,
+        "checks_ok": True, "power": "throttled=0x0"}
+
+
+def stamp():
+    return datetime.now(TIMEZONE).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def log_event(what):
+    print("Event:", what)
+    try:
+        query("INSERT INTO events VALUES (?, ?)", (stamp(), what))
+    except sqlite3.Error as error:  # never let this stop the alerts
+        print("Could not save event:", error)
+
+
+def network():
+    """For example "eth0 down, wlan0 up"."""
+    try:
+        return ", ".join(f"{p.name} {(p / 'operstate').read_text().strip()}"
+                         for p in sorted(Path("/sys/class/net").iterdir()) if p.name != "lo")
+    except OSError:
+        return "unknown"
+
+
+def watchdog(main_thread):
+    """Record where the main loop is stuck, if it ever stops."""
+    reported = None
+    while True:
+        time.sleep(30)
+        tick = diag["tick"]
+        if tick and tick != reported and time.monotonic() - tick > 120:
+            stack = traceback.extract_stack(sys._current_frames()[main_thread])[-4:]
+            log_event("Program stuck in " + " < ".join(f"{f.name}:{f.lineno}" for f in reversed(stack)))
+            reported = tick
+
+
+def start_diagnostics():
+    try:
+        last = ALIVE.read_text().strip() or "unknown"
+        up = int(float(Path("/proc/uptime").read_text().split()[0]) // 60)
+    except (OSError, ValueError):
+        last, up = "unknown", "?"
+    log_event(f"Program started. Pi up {up} min. Last running before this: {last}")
+    diag["started"] = time.monotonic()
+    threading.Thread(target=watchdog, args=(threading.get_ident(),), daemon=True).start()
+
+
+def diagnose():
+    """Called on every pass of the main loop. Logs changes only."""
+    now = time.monotonic()
+    if diag["tick"] and now - diag["tick"] > 30:
+        log_event(f"Program paused for {now - diag['tick']:.0f} seconds")
+    diag["tick"] = now
+    if now - diag["started"] > 20 and linked() != diag["linked"]:
+        diag["linked"] = linked()
+        log_event("Board is replying" if diag["linked"]
+                  else "Board stopped replying (check USB cable and power)")
+    if now >= diag["next"]:
+        diag["next"] = now + 60
+        try:
+            ALIVE.write_text(stamp())
+            power = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True,
+                                   text=True, timeout=5).stdout.strip()
+            if power and power != diag["power"]:
+                diag["power"] = power
+                log_event(f"Power problem flags changed: {power}")
+        except (OSError, subprocess.SubprocessError) as error:
+            print("Health check failed:", error)
+
+
+def event_rows():
+    """Table rows for the newest 200 events."""
+    try:
+        rows = query("SELECT at, what FROM events ORDER BY rowid DESC LIMIT 200")
+    except sqlite3.Error:
+        return '<tr><td colspan="2">Could not read the database.</td></tr>'
+    return "".join(f"<tr><td>{html.escape(at)}</td><td>{html.escape(what)}</td></tr>"
+                   for at, what in rows) or '<tr><td colspan="2">Nothing yet.</td></tr>'
+
+
 class Board:
     port = None
 
@@ -713,6 +809,8 @@ class Board:
                 record_room(reply)
         except (OSError, serial.SerialException) as error:
             print("Board not reachable:", error)
+            if diag["linked"]:
+                log_event(f"USB error: {error}")
             self.port = None
 
 
@@ -732,11 +830,13 @@ def main():
     server = ThreadingHTTPServer(("", WEB_PORT), Web)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print("Web page on port", WEB_PORT)
+    start_diagnostics()
 
     until = None
     last_ok = float("-inf")  # when alerts were last fetched
     next_alerts = next_conditions = next_risk = 0
     while True:
+        diagnose()
         with lock:
             if moved.is_set():  # forget everything about the old location
                 moved.clear()
@@ -761,12 +861,20 @@ def main():
             try:
                 status["alert"], until = tornado_alerts(current["point"])
                 last_ok = time.monotonic()
+                if not diag["checks_ok"]:
+                    diag["checks_ok"] = True
+                    log_event("Alert checks working again")
             except Exception as error:
                 print("Alert check failed:", error)
+                if diag["checks_ok"]:
+                    diag["checks_ok"] = False
+                    log_event(f"Alert check failed: {error}. Network: {network()}")
                 # Keep an unexpired watch or warning; otherwise show the fault.
                 # One failed check is not a fault; five minutes of them is.
                 if (not (until and until > datetime.now(timezone.utc))
                         and time.monotonic() - last_ok > 300):
+                    if status["alert"] != "E":
+                        log_event("No alert data for 5 minutes: board told to show purple")
                     status["alert"] = "E"
         if current["station"] and time.monotonic() >= next_conditions:
             next_conditions = time.monotonic() + 600
