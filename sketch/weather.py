@@ -296,8 +296,9 @@ newest first (Central time). Reload to update.</p>
 </div></div>
 </section>
 <section id="tab-settings" hidden>
-<form id="settings" method="post" action="/" class="card"><div class="card-body">
+<form id="settings" class="card" onchange="save(this, event)" onsubmit="return false"><div class="card-body">
 <h2 class="card-title h5 mb-3">Settings</h2>
+<p id="saved" class="small text-info" role="status">Changes save by themselves.</p>
 <div class="row g-3">
 <div class="col-6"><label class="form-label" for="on">Lights on at</label>
 <input class="form-control" type="time" id="on" name="on" value="{on}" required></div>
@@ -310,8 +311,6 @@ Tornado watches and warnings still show.</div>
 <div class="col-12"><label class="form-label" for="adjust">Room temperature adjustment (&deg;F)</label>
 <input class="form-control" type="number" id="adjust" name="adjust" value="{adjust}" min="-30" max="30" required>
 <div class="form-text">Added to the board's reading. If it shows 76 and your thermostat shows 69, use -7.</div></div>
-<div class="col-6"><button type="reset" class="btn btn-outline-secondary w-100">Cancel</button></div>
-<div class="col-6"><button class="btn btn-primary w-100">Save</button></div>
 </div></div></form>
 </section>
 <section id="tab-idle" hidden>
@@ -354,8 +353,8 @@ or checks are failing. The outlook is updated every 30 minutes.</li>
 until the alert is clear; the red keeps flashing. Muting a watch does not mute a warning.</li>
 <li><b>Bedtime</b> (set on the Settings tab): idle lights are off.</li>
 <li>A real watch or warning overrides tests and tunes.</li>
-<li><b>Night light</b> (switch at the top): stays on day or night. Only a watch or warning overrides it,
-so <b>the purple fault blinking does not show</b> while it is on.</li>
+<li><b>Night light</b> (switch at the top, or either board button): stays on day or night. A watch,
+a warning or the purple fault blinking overrides it. During a warning a button only mutes.</li>
 </ul>
 <h3 class="h6">When something is wrong</h3>
 <ul>
@@ -394,6 +393,18 @@ function show(name) {{
 for (const b of document.querySelectorAll("[data-tab]")) b.onclick = () => show(b.dataset.tab);
 document.addEventListener("invalid", () => show("settings"), true);
 show(sessionStorage.getItem("tab") || "test");
+async function save(form, event) {{
+  const note = document.getElementById("saved");
+  if (!form.checkValidity()) {{ note.textContent = "Not saved: check the values."; return; }}
+  try {{
+    const reply = await fetch("/", {{method: "POST", body: new URLSearchParams(new FormData(form))}});
+    if (!reply.ok) throw new Error();
+    const page = new DOMParser().parseFromString(await reply.text(), "text/html");
+    note.textContent = page.querySelector("main p[role=status]").textContent;
+    // A new ZIP code changes the banner, so load the page again.
+    if (event.target.name === "zip" && note.textContent === "Saved.") location.replace("/");
+  }} catch (e) {{ note.textContent = "Not saved: cannot reach the Pi."; }}
+}}
 function showSub(name) {{
   for (const b of document.querySelectorAll("[data-sub]")) {{
     const on = b.dataset.sub === name;
@@ -620,6 +631,10 @@ def query(sql, values=()):
 def record(reply):
     """Save each button press or wave in the board's reply."""
     for char in reply:
+        if char in "yn":  # a button switched the night light
+            with lock:
+                settings["nightlight"] = "1" if char == "y" else "0"
+                CONFIG.write_text(json.dumps(settings))
         what = INPUTS.get(char.lower())
         if not what:
             continue

@@ -39,6 +39,8 @@ bool nightLight = false;    // "Y" on, "N" off; only watches and warnings overri
 uint8_t nightHue = 23, nightLevel = 70;
 uint32_t nightRead = 0;
 uint8_t nightDigits = 0;
+uint32_t toggledAt = 0;     // last time a button switched the night light
+bool toggled = false;
 // Sent by the Pi so the board can decide what to do if the Pi goes silent.
 bool calm = false;          // "K" no tornado expected, "T" possible
 uint16_t wakeMinutes = 0;   // "M" + 4 digits: minutes until the lights come on
@@ -76,6 +78,12 @@ void pollButtons() {
       if (mutes) muted = true;
       char c = i ? 'r' : 'l';
       Serial.write(mutes ? c - 32 : c);
+      if (state != 'W') {  // outside a warning a button switches the night light
+        nightLight = !nightLight;
+        toggled = true;
+        toggledAt = millis();
+        Serial.write(nightLight ? 'y' : 'n');
+      }
     }
     was[i] = down;
   }
@@ -86,7 +94,11 @@ void readPi() {
     char c = Serial.read();
     if (wantMode) { idleMode = c; wantMode = false; continue; }
     if (c == 'I') { wantMode = true; continue; }
-    if (c == 'Y' || c == 'N') { nightLight = c == 'Y'; continue; }
+    if (c == 'Y' || c == 'N') {
+      // Just after a button press the Pi may still be sending the old setting.
+      if (!toggled || millis() - toggledAt > 3000) nightLight = c == 'Y';
+      continue;
+    }
     if (c == 'H') { nightDigits = 6; nightRead = 0; continue; }
     if (nightDigits) {
       nightRead = nightRead * 10 + (c - '0');
@@ -365,14 +377,17 @@ void loop() {
   light = -1;
   covered = false;
 
+  // No purple on a calm night; it blinks by day, or if a tornado was possible.
+  bool fault = state == 'E' && !(night && calm);
   if (state == 'A') {
     fill(night && millis() % 2000 >= 200 ? OFF : YELLOW);  // blink at bedtime
+  } else if (fault) {
+    fill(millis() % 1000 < 500 ? PURPLE : OFF);
   } else if (nightLight) {
     fill(dim(CircuitPlayground.colorWheel(nightHue), nightLevel * 255 / 100));
     delay(20);
   } else if (state == 'E') {
-    // Dark on a calm night; blinks by day, or if a tornado was possible.
-    fill(!(night && calm) && millis() % 1000 < 500 ? PURPLE : OFF);
+    fill(OFF);
   } else if (night) {
     fill(OFF);
   } else if (state == 'C') {
