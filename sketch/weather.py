@@ -40,7 +40,6 @@ IDLE_INFO = {
               "12-hour clock. A light that is off counts as zero."),
     "temp": ("Outside temperature", "In F: count orange for tens, then white for ones. Blue means below zero."),
     "off": ("Off", "No lights."),
-    "night": ("Night light", "A dim warm glow."),
     "rainbow": ("Rainbow", "Colors rotate around the ring."),
     "breathe": ("Breathing", "Blue fades gently in and out."),
     "comet": ("Comet", "A dot with a fading tail circles the board."),
@@ -65,7 +64,8 @@ BOARD_MODES = {"rainbow": "1", "breathe": "2", "comet": "3", "twinkle": "4",
 # Equal on and off times mean the lights are always on.
 settings = {"zip": "", "place": "", "point": "", "station": "",
             "on": "07:00", "off": "21:30", "idle": "status",
-            "adjust": "-7"}  # degrees F added to the board's temperature
+            "adjust": "-7",  # degrees F added to the board's temperature
+            "nightlight": "0"}
 status = {"alert": "E", "temp": None, "weather": "not checked yet"}
 lock = threading.Lock()
 moved = threading.Event()  # set when the ZIP code changes
@@ -175,8 +175,6 @@ def frame(idle, now, temp, sky="", risk=None):
     6 red, 7 yellow, 8 warm glow, 9 cyan."""
     if idle == "off" or idle in BOARD_MODES:
         return "0" * 10
-    if idle == "night":
-        return "8" * 10
     if idle == "mood":
         sky = sky.lower()
         for words, color in ((("thunder",), "5"), (("snow", "ice", "sleet"), "4"),
@@ -227,7 +225,12 @@ PAGE = """<!doctype html>
  integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
 <body>
 <nav class="navbar bg-body-tertiary mb-4"><div class="container" style="max-width:34rem">
-<span class="navbar-brand">&#127786;&#65039; weatherpi</span><span class="navbar-text">{time}</span>
+<span class="navbar-brand">&#127786;&#65039; weatherpi <small class="text-body-secondary">{time}</small></span>
+<form method="post" action="/nightlight" class="form-check form-switch mb-0">
+<input class="form-check-input" type="checkbox" role="switch" id="nightlight" name="on"
+ onchange="this.form.submit()" {checked}>
+<label class="form-check-label" for="nightlight">Night light</label>
+</form>
 </div></nav>
 <main class="container pb-4" style="max-width:34rem">
 <p class="text-info" role="status">{message}</p>
@@ -339,6 +342,8 @@ or checks are failing. The outlook is updated every 30 minutes.</li>
 until the alert is clear; the red keeps flashing. Muting a watch does not mute a warning.</li>
 <li><b>Bedtime</b> (set on the Settings tab): idle lights are off.</li>
 <li>A real watch or warning overrides tests and tunes.</li>
+<li><b>Night light</b> (switch at the top): stays on day or night. Only a watch or warning overrides it,
+so <b>the purple fault blinking does not show</b> while it is on.</li>
 </ul>
 <h3 class="h6">When something is wrong</h3>
 <ul>
@@ -484,6 +489,7 @@ class Web(BaseHTTPRequestHandler):
         if not message and test["letter"]:
             message = (f"Testing {TESTS[test['letter']]}. It ends by itself "
                        f"within {TEST_SECONDS} seconds.")
+        values["checked"] = "checked" if values["nightlight"] == "1" else ""
         values["place"] = values["place"] or "Location: enter a ZIP code and save"
         body = PAGE.format(message=html.escape(message), alert=alert,
                            tunes=buttons(TUNES), effects=buttons(EFFECTS),
@@ -527,6 +533,14 @@ class Web(BaseHTTPRequestHandler):
                     test.update(letter=letter, restart=True,
                                 until=time.monotonic() + TEST_SECONDS)
             self.send_response(303)  # so that refreshing does not repeat the test
+            self.send_header("Location", "/")
+            self.end_headers()
+            return
+        if self.path == "/nightlight":
+            with lock:
+                settings["nightlight"] = "1" if "on" in form else "0"
+                CONFIG.write_text(json.dumps(settings))
+            self.send_response(303)
             self.send_header("Location", "/")
             self.end_headers()
             return
@@ -677,6 +691,8 @@ def main():
 
     if CONFIG.exists():
         settings.update(json.loads(CONFIG.read_text()))
+    if settings["idle"] == "night":  # now a switch instead of an idle option
+        settings.update(idle="status", nightlight="1")
     server = ThreadingHTTPServer(("", WEB_PORT), Web)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print("Web page on port", WEB_PORT)
@@ -728,6 +744,7 @@ def main():
         now = datetime.now(TIMEZONE)
         day = lights_on(current["on"], current["off"], now.strftime("%H:%M"))
         board.send(f"O{int(current['adjust']) + 50:02d}"
+                   + ("Y" if current["nightlight"] == "1" else "N")
                    + ("D" if day else "Q") + fallback(current["on"], now) + board_letter()
                    + "I" + BOARD_MODES.get(current["idle"], "0")
                    + "P" + frame(current["idle"], now, status["temp"],

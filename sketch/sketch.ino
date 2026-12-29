@@ -34,6 +34,7 @@ const uint32_t COLORS[] = {OFF, GREEN, BLUE, 0xFF4000, 0x606060, PURPLE,
                            RED, 0xFFC000, 0x803000, 0x00FFFF};
 char idleMode = '0';
 bool wantMode = false;
+bool nightLight = false;    // "Y" on, "N" off; only watches and warnings override it
 // Sent by the Pi so the board can decide what to do if the Pi goes silent.
 bool calm = false;          // "K" no tornado expected, "T" possible
 uint16_t wakeMinutes = 0;   // "M" + 4 digits: minutes until the lights come on
@@ -81,6 +82,7 @@ void readPi() {
     char c = Serial.read();
     if (wantMode) { idleMode = c; wantMode = false; continue; }
     if (c == 'I') { wantMode = true; continue; }
+    if (c == 'Y' || c == 'N') { nightLight = c == 'Y'; continue; }
     if (c == 'F') {  // the Pi wants the room temperature, sent as "=72;"
       Serial.print('=');
       Serial.print(roomF());
@@ -352,6 +354,8 @@ void loop() {
 
   if (state == 'A') {
     fill(night && millis() % 2000 >= 200 ? OFF : YELLOW);  // blink at bedtime
+  } else if (nightLight) {
+    fill(COLORS[8]);
   } else if (state == 'E') {
     // Dark on a calm night; blinks by day, or if a tornado was possible.
     fill(!(night && calm) && millis() % 1000 < 500 ? PURPLE : OFF);
