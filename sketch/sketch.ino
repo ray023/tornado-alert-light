@@ -35,6 +35,10 @@ const uint32_t COLORS[] = {OFF, GREEN, BLUE, 0xFF4000, 0x606060, PURPLE,
 char idleMode = '0';
 bool wantMode = false;
 bool nightLight = false;    // "Y" on, "N" off; only watches and warnings override it
+// "H" + 6 digits: night light color wheel position (3), then brightness % (3).
+uint8_t nightHue = 23, nightLevel = 70;
+uint32_t nightRead = 0;
+uint8_t nightDigits = 0;
 // Sent by the Pi so the board can decide what to do if the Pi goes silent.
 bool calm = false;          // "K" no tornado expected, "T" possible
 uint16_t wakeMinutes = 0;   // "M" + 4 digits: minutes until the lights come on
@@ -83,6 +87,15 @@ void readPi() {
     if (wantMode) { idleMode = c; wantMode = false; continue; }
     if (c == 'I') { wantMode = true; continue; }
     if (c == 'Y' || c == 'N') { nightLight = c == 'Y'; continue; }
+    if (c == 'H') { nightDigits = 6; nightRead = 0; continue; }
+    if (nightDigits) {
+      nightRead = nightRead * 10 + (c - '0');
+      if (--nightDigits == 0) {
+        nightHue = nightRead / 1000;
+        nightLevel = nightRead % 1000;
+      }
+      continue;
+    }
     if (c == 'F') {  // the Pi wants the room temperature, sent as "=72;"
       Serial.print('=');
       Serial.print(roomF());
@@ -355,7 +368,8 @@ void loop() {
   if (state == 'A') {
     fill(night && millis() % 2000 >= 200 ? OFF : YELLOW);  // blink at bedtime
   } else if (nightLight) {
-    fill(COLORS[8]);
+    fill(dim(CircuitPlayground.colorWheel(nightHue), nightLevel * 255 / 100));
+    delay(20);
   } else if (state == 'E') {
     // Dark on a calm night; blinks by day, or if a tornado was possible.
     fill(!(night && calm) && millis() % 1000 < 500 ? PURPLE : OFF);

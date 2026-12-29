@@ -65,7 +65,8 @@ BOARD_MODES = {"rainbow": "1", "breathe": "2", "comet": "3", "twinkle": "4",
 settings = {"zip": "", "place": "", "point": "", "station": "",
             "on": "07:00", "off": "21:30", "idle": "status",
             "adjust": "-7",  # degrees F added to the board's temperature
-            "nightlight": "0"}
+            "nightlight": "0", "hue": "23", "level": "70"}
+NIGHT_RANGES = {"hue": (0, 255), "level": (10, 100)}  # night light sliders
 status = {"alert": "E", "temp": None, "weather": "not checked yet"}
 lock = threading.Lock()
 moved = threading.Event()  # set when the ZIP code changes
@@ -226,6 +227,8 @@ PAGE = """<!doctype html>
 <body>
 <nav class="navbar bg-body-tertiary mb-4"><div class="container" style="max-width:34rem">
 <span class="navbar-brand">&#127786;&#65039; weatherpi <small class="text-body-secondary">{time}</small></span>
+<button type="button" class="btn btn-outline-secondary btn-sm ms-auto me-3"
+ onclick="location.replace('/')">&#8635; Refresh</button>
 <form method="post" action="/nightlight" class="form-check form-switch mb-0">
 <input class="form-check-input" type="checkbox" role="switch" id="nightlight" name="on"
  onchange="this.form.submit()" {checked}>
@@ -233,6 +236,15 @@ PAGE = """<!doctype html>
 </form>
 </div></nav>
 <main class="container pb-4" style="max-width:34rem">
+<details class="card mb-3"><summary class="card-header">Night light options</summary>
+<form class="card-body" onchange="fetch('/nightcolor',
+ {{method: 'POST', body: new URLSearchParams(new FormData(this))}})" onsubmit="return false">
+<label class="form-label" for="level">Brightness</label>
+<input type="range" class="form-range mb-3" id="level" name="level" min="10" max="100" value="{level}">
+<label class="form-label" for="hue">Color</label>
+<div class="rounded" style="height:.6rem;background:linear-gradient(to right,red,#ff0,lime,#0ff,blue,#f0f,red)"></div>
+<input type="range" class="form-range" id="hue" name="hue" min="0" max="255" value="{hue}">
+</form></details>
 <p class="text-info" role="status">{message}</p>
 <p class="text-center"><span id="link" class="badge text-bg-secondary">Checking board...</span></p>
 <script>
@@ -544,6 +556,15 @@ class Web(BaseHTTPRequestHandler):
             self.send_header("Location", "/")
             self.end_headers()
             return
+        if self.path == "/nightcolor":
+            with lock:
+                for key, (low, high) in NIGHT_RANGES.items():
+                    if form.get(key, "").isdigit():
+                        settings[key] = str(max(low, min(high, int(form[key]))))
+                CONFIG.write_text(json.dumps(settings))
+            self.send_response(204)  # the sliders save without reloading
+            self.end_headers()
+            return
         if self.path == "/sound":
             sound = form.get("sound")
             with lock:
@@ -745,6 +766,7 @@ def main():
         day = lights_on(current["on"], current["off"], now.strftime("%H:%M"))
         board.send(f"O{int(current['adjust']) + 50:02d}"
                    + ("Y" if current["nightlight"] == "1" else "N")
+                   + f"H{int(current['hue']):03d}{int(current['level']):03d}"
                    + ("D" if day else "Q") + fallback(current["on"], now) + board_letter()
                    + "I" + BOARD_MODES.get(current["idle"], "0")
                    + "P" + frame(current["idle"], now, status["temp"],
