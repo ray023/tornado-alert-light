@@ -751,9 +751,12 @@ def watchdog(main_thread):
 def start_diagnostics():
     try:
         last = ALIVE.read_text().strip() or "unknown"
+    except OSError:  # first run
+        last = "unknown"
+    try:
         up = int(float(Path("/proc/uptime").read_text().split()[0]) // 60)
     except (OSError, ValueError):
-        last, up = "unknown", "?"
+        up = "?"
     log_event(f"Program started. Pi up {up} min. Last running before this: {last}")
     diag["started"] = time.monotonic()
     threading.Thread(target=watchdog, args=(threading.get_ident(),), daemon=True).start()
